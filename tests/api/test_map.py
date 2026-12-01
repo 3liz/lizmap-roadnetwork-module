@@ -41,7 +41,7 @@ def test_config_from_project_variables(roaduser: requests.Session):
     config = module_config(map_page(roaduser, "road_network_tests"))
     assert config["edgesLayerId"] == EDGES_LAYER_ID
     assert config["roadsLayerName"] == "roads"
-    assert config["orderField"] == "road_code"
+    assert config["orderField"] == "road_order"
     assert config["minScale"] == 100000
     assert config["zoomScale"] == 5000
     # Spaces around the commas are removed

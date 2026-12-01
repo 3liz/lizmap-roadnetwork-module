@@ -45,7 +45,8 @@ make e2e
     of the plugin, and `sql/query_to_geojson.sql` for the versions of the plugin before 0.8.3,
     whose example does not create this function);
   * the projects of the repository `tests` are created from the administration project of the plugin,
-    with the demo layers, the actions file of the plugin documentation, and different project variables:
+    without the group `Editing` (the editing sessions are used in QGIS), with the layers `markers` and `edges`
+    displayed, the demo layers, the actions file of the plugin documentation, and different project variables:
 
     | Project | Project variables |
     |---------|-------------------|

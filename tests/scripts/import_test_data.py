@@ -45,7 +45,7 @@ PROJECTS = {
     "road_network_tests": {
         "road_network_edges_layer_id": EDGES_LAYER_ID,
         "road_network_roads_layer_name": "roads",
-        "road_network_roads_order_field": "road_code",
+        "road_network_roads_order_field": "road_order",
         "road_network_min_scale": "100000",
         "road_network_zoom_scale": "5000",
         "road_network_split_rights": "createFeature, modifyGeometry",
@@ -102,6 +102,10 @@ DEMO_LAYERS = {
     "demo_safety_barriers": ("MultiLineString", "line"),
 }
 DEMO_GROUP = "Demo"
+# Group of the layers of the editing sessions, not used in Lizmap: the editing is done with the QGIS plugin
+EDITING_GROUP = "Editing"
+# Layers displayed at the start of the map, with their parent groups
+VISIBLE_LAYERS = ("markers", "edges")
 # Lizmap actions on the lines of the managed objects: split and merge
 LINE_ACTIONS = ("split_line_by_point", "merge_selected_lines")
 # Metadata of the Lizmap configuration accepted by all the versions of Lizmap Web Client supported
@@ -156,6 +160,47 @@ def create_database():
     for sql_file in SQL_FILES:
         connection.executeSql(sql_file.read_text(encoding="utf-8"))
         print(f"SQL file {sql_file.name} imported")
+
+
+def remove_editing_layers(project: QgsProject, config: dict):
+    """Remove the group of the layers of the editing sessions from the project and the Lizmap configuration.
+
+    :param project: The project, read from the model
+    :param config: The Lizmap configuration of the project, changed in place
+    """
+    root = project.layerTreeRoot()
+    group = root.findGroup(EDITING_GROUP)
+    if group is None:
+        return
+    # Layers and groups of the group, removed from the configuration
+    layer_ids = group.findLayerIds()
+    group_names = {EDITING_GROUP, *(child.name() for child in group.findGroups(True))}
+    config["layers"] = {
+        name: layer
+        for name, layer in config["layers"].items()
+        if layer.get("id") not in layer_ids and not (layer.get("type") == "group" and name in group_names)
+    }
+    root.removeChildNode(group)
+    project.removeMapLayers(layer_ids)
+
+
+def show_layers(project: QgsProject, config: dict):
+    """Display the layers of VISIBLE_LAYERS at the start of the map, with their parent groups.
+
+    :param project: The project, read from the model
+    :param config: The Lizmap configuration of the project, changed in place
+    """
+    root = project.layerTreeRoot()
+    for name in VISIBLE_LAYERS:
+        node = root.findLayer(project.mapLayersByName(name)[0].id())
+        node.setItemVisibilityCheckedParentRecursive(True)
+        config["layers"][name]["toggled"] = "True"
+        # Parent groups, in the Lizmap configuration
+        parent = node.parent()
+        while parent is not None and parent != root:
+            if parent.name() in config["layers"]:
+                config["layers"][parent.name()]["toggled"] = "True"
+            parent = parent.parent()
 
 
 def add_demo_layers(project: QgsProject, config: dict, templates: dict):
@@ -248,8 +293,10 @@ def create_projects():
             if layer.providerType() == "postgres" and not layer.isValid():
                 sys.exit(f"The layer {layer.name()} is not valid: {layer.source()}")
 
-        # Demo layers, and their Lizmap configuration
+        # Layers of the map, and their Lizmap configuration: no editing layers, displayed layers, demo layers
         config = json.loads(json.dumps(model_config))
+        remove_editing_layers(project, config)
+        show_layers(project, config)
         add_demo_layers(project, config, templates)
 
         # Title and abstract, displayed in the home page of Lizmap
