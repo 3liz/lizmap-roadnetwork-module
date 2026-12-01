@@ -41,7 +41,9 @@ class roadnetworkListener extends jEventListener
             jUrl::get('jelix~www:getfile', array('targetmodule' => 'roadnetwork', 'file' => 'road_network.css')),
         );
 
-        // Configuration given to the script, which is loaded after it (defer)
+        // Configuration given to the script, which is loaded after it (defer), with its texts.
+        // The variable lizDict must not be used: it is the dictionary of Lizmap in the map page
+        $config = array_merge($config, roadnetworkConfig::dictionary());
         $jscode = array(
             'var roadNetworkConfig = ' . json_encode($config) . ';',
         );

@@ -1,11 +1,15 @@
 SHELL = bash
-.PHONY: lint eslint eslint-fix stylelint stylelint-fix php-cs-fixer php-cs-fixer-fix phpstan
+.PHONY: lint check-dictionary eslint eslint-fix stylelint stylelint-fix php-cs-fixer php-cs-fixer-fix phpstan
 
 # Same version of PHP-CS-Fixer as Lizmap Web Client, it must match the one of .github/workflows/test-lint-php.yml
 PHP_CS_FIXER_IMAGE=ghcr.io/php-cs-fixer/php-cs-fixer:3.69-php8.1
 
 # All the linters
-lint: eslint stylelint php-cs-fixer phpstan
+lint: check-dictionary eslint stylelint php-cs-fixer phpstan
+
+# Keys of the texts used by the script and the template, in all the languages
+check-dictionary:
+	python3 tests/check_dictionary.py
 
 node_modules: package.json
 	npm install

@@ -6,6 +6,9 @@ on:
       - '**.js'
       - '**.mjs'
       - '**.css'
+      - '**.properties'
+      - '**.tpl'
+      - 'tests/check_dictionary.py'
       - 'package.json'
       - '.github/workflows/test-lint-js.yml'
   pull_request:
@@ -13,6 +16,9 @@ on:
       - '**.js'
       - '**.mjs'
       - '**.css'
+      - '**.properties'
+      - '**.tpl'
+      - 'tests/check_dictionary.py'
       - 'package.json'
       - '.github/workflows/test-lint-js.yml'
 
@@ -35,3 +41,6 @@ jobs:
 
       - name: Stylelint
         run: npm run stylelint-check
+
+      - name: Dictionary
+        run: python3 tests/check_dictionary.py

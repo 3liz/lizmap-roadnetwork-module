@@ -1,5 +1,6 @@
 <?php
 
+use Lizmap\App\LocalesLoader;
 use Lizmap\Project\Project;
 
 /**
@@ -166,6 +167,52 @@ class roadnetworkConfig
         }
 
         return null;
+    }
+
+    /**
+     * Get the texts of the script road_network.js in the language of the user.
+     *
+     * The texts are read from the locales file roadnetwork~dictionary, with the English texts
+     * for the keys which are not translated. The texts of the Lizmap actions (keys action.*)
+     * are given by their English text, since the script translates the titles and the messages
+     * of the actions from the texts given by the actions file and the database.
+     *
+     * @return array Array with the items dict (key => text) and texts (English text => text)
+     */
+    public static function dictionary()
+    {
+        // English texts, then texts of the user language over them
+        $english = self::readLocales('en_US');
+        $texts = array_merge($english, self::readLocales(jLocale::getCurrentLocale()));
+
+        // Texts of the actions, by their English text
+        $dict = array();
+        $actionTexts = array();
+        foreach ($texts as $key => $text) {
+            if (strpos($key, 'action.') === 0) {
+                $actionTexts[$english[$key] ?? $text] = $text;
+            } else {
+                $dict[$key] = $text;
+            }
+        }
+
+        return array('dict' => $dict, 'texts' => $actionTexts);
+    }
+
+    /**
+     * Read all the texts of the locales file roadnetwork~dictionary for a language.
+     *
+     * @param string $locale The language, for example fr_FR
+     *
+     * @return array The texts by key, empty if the file cannot be read for this language
+     */
+    protected static function readLocales($locale)
+    {
+        try {
+            return LocalesLoader::getLocalesFrom('roadnetwork~dictionary', $locale);
+        } catch (Exception $e) {
+            return array();
+        }
     }
 
     /**

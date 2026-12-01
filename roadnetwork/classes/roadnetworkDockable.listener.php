@@ -38,7 +38,7 @@ class roadnetworkDockableListener extends jEventListener
         // Mini-dock with the form of the template, and the road icon of Lizmap in the menu
         $dock = new lizmapMapDockItem(
             self::DOCK_ID,
-            jLocale::get('roadnetwork~default.dock.title'),
+            jLocale::get('roadnetwork~dictionary.dock.title'),
             array('roadnetwork~road_network_dock', array()),
             50
         );

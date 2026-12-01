@@ -10,3 +10,5 @@
 * **Rights**: the tools are loaded only for the users with the right `Use the road network tools in the map`,
   given to the group `Road network Lizmap` created at the installation
 * **Mini-dock**: form of the references, with the road icon in the menu of the map
+* **Script**: tools of the plugin road network, configured by the project variables,
+  in the language of the user (English and French)

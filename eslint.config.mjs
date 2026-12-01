@@ -17,6 +17,8 @@ export default [
                 lizDict: "readonly",
                 lizUrls: "readonly",
                 OpenLayers: "readonly",
+                // Configuration of the Lizmap actions of the project
+                actionConfig: "readonly",
                 $: "readonly",
                 jQuery: "readonly",
                 // Configuration of the module, given by the PHP listener
@@ -27,6 +29,7 @@ export default [
                 navigator: "readonly",
                 console: "readonly",
                 fetch: "readonly",
+                confirm: "readonly",
                 URL: "readonly",
                 HTMLElement: "readonly",
                 HTMLFormElement: "readonly",
@@ -43,6 +46,8 @@ export default [
                 "ignoredNodes": ["TemplateLiteral *"],
             }],
             "jsdoc/require-description": "warn",
+            // The parameters of the event handlers are often not used
+            "no-unused-vars": ["error", {"args": "none"}],
         },
     },
     {
