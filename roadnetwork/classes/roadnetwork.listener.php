@@ -15,12 +15,18 @@ class roadnetworkListener extends jEventListener
     /**
      * Add the JavaScript, the CSS and the configuration of the road network tools in the map page.
      *
-     * Nothing is added if the project does not use the module, see roadnetworkConfig::get().
+     * Nothing is added if the user does not have the right roadnetwork.use,
+     * or if the project does not use the module, see roadnetworkConfig::get().
      *
      * @param jEvent $event The event getMapAdditions, with the parameters repository and project
      */
     public function ongetMapAdditions($event)
     {
+        // Right of the user, checked first since it does not need to read the project
+        if (!jAcl2::check('roadnetwork.use')) {
+            return;
+        }
+
         // Configuration of the project, null if the project does not use the module
         $config = roadnetworkConfig::get($event->repository, $event->project);
         if ($config === null) {
