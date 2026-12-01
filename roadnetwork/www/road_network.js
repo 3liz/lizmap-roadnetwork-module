@@ -87,6 +87,18 @@ window.lizRoadNetwork = function () {
     // to avoid infinite loops when the editing geometry is modified
     let ROAD_EDITION_FORM_AUTO_GEOM = false;
 
+    // References of the geometry of the edited feature, read when the editing form is displayed, null if not read:
+    // road code, offset and side (used when the Lizmap editing form has no such fields), marker codes and abscissas
+    let ROAD_EDITION_DATA_REFERENCES = null;
+    // Start and end points of the edited line (WKT in EPSG:4326), and their references once received
+    let ROAD_EDITION_DATA_LINE = null;
+    // True once the user has changed the geometry or the references form: the references of the data
+    // received later are kept for the button Reset, but no longer set in the form
+    let ROAD_EDITION_CHANGED_BY_USER = false;
+    // Vertex numbers given to the action get_references_from_point to read the references of the edited feature:
+    // the point, or the middle of the line, for the road, then the start and end of the line
+    const DATA_VERTEX_NUMBERS = {road: -2, start: -3, end: -4};
+
     /**
      * Initialize the tool
      * @returns {boolean} True when initialized
@@ -129,7 +141,14 @@ window.lizRoadNetwork = function () {
                 translateActionMessage(evt);
 
                 if (evt.action.name == 'get_references_from_point') {
-                    onGetReferencesFromPointReceived(evt);
+                    // References of the geometry of the edited feature, or of a point of the map
+                    const firstFeature = evt.features && evt.features.length ? evt.features[0] : null;
+                    const vertexNumber = firstFeature ? firstFeature.getProperties().vertex_number : null;
+                    if (Object.values(DATA_VERTEX_NUMBERS).includes(vertexNumber)) {
+                        onDataReferencesReceived(evt);
+                    } else {
+                        onGetReferencesFromPointReceived(evt);
+                    }
                 } else if (
                     evt.action.name == 'get_road_point_from_reference'
                 ) {
@@ -1301,11 +1320,22 @@ window.lizRoadNetwork = function () {
         editingForm.insertAdjacentHTML('beforebegin', html);
 
         // Set the road code, offset and side from the Lizmap editing form, for example for an existing feature,
-        // so that the geometry built from the references keeps the road and the offset of the data
-        setEditingReferencesFromLizmapForm(editingForm);
+        // so that the geometry built from the references keeps the road and the offset of the data.
+        // The values missing in the Lizmap editing form, and the markers and abscissas,
+        // are read from the geometry of the feature
+        ROAD_EDITION_DATA_REFERENCES = null;
+        ROAD_EDITION_DATA_LINE = null;
+        ROAD_EDITION_CHANGED_BY_USER = false;
+        setEditingReferencesFromData(editingForm);
+        readEditingReferencesFromGeometry(editingForm);
 
         // Catch the click event of the button-like span
         const form = document.getElementById('road_network_editing_form');
+
+        // The values typed by the user are no longer replaced by the references of the data
+        form.addEventListener('input', () => {
+            ROAD_EDITION_CHANGED_BY_USER = true;
+        });
         form.querySelectorAll('span.road_network_go_to_tip').forEach(el => {
             el.addEventListener('click', evt => {
                 // Both buttons Edge and Road of the start references:
@@ -1364,9 +1394,9 @@ window.lizRoadNetwork = function () {
                 if (resetButton) {
                     // Click the reset button to reset the geometry of the feature being edited
                     resetButton.click();
-                    // Reset the form values, then set again the road code, offset and side of the data
+                    // Reset the form values, then set again the references of the data
                     document.getElementById('road_network_editing_form').reset();
-                    setEditingReferencesFromLizmapForm(editingForm);
+                    setEditingReferencesFromData(editingForm);
                 } else {
                     console.error('Cannot find the reset button for the editing geometry');
                 }
@@ -1393,16 +1423,43 @@ window.lizRoadNetwork = function () {
     }
 
     /**
-     * Set the road code, offset and side inputs of the references form from the fields
-     * road_code, offset and side of the Lizmap editing form.
-     *
-     * The data values are used first, for example when editing an existing feature,
-     * then the user can still change them in the references form.
-     * Missing fields and invalid offset or side values are ignored: the default values of the inputs are kept.
+     * Get the non-empty values of the fields road_code, offset and side of the Lizmap editing form.
      * @param {HTMLFormElement|null} editingForm The Lizmap editing form
-     * @returns {boolean} True if the road code, the offset or the side has been set, false otherwise
+     * @returns {object} The values, by field name: a missing or empty field has no key
      */
-    function setEditingReferencesFromLizmapForm(editingForm) {
+    function getLizmapFormReferences(editingForm) {
+        const refs = {};
+        if (!editingForm) {
+            return refs;
+        }
+
+        // Offset and side can be inputs or selects
+        const elements = {
+            road_code: editingForm.querySelector('input[name="road_code"]'),
+            offset: editingForm.querySelector('[name="offset"]'),
+            side: editingForm.querySelector('[name="side"]'),
+        };
+        for (const [name, element] of Object.entries(elements)) {
+            if (element && String(element.value).trim() !== '') {
+                refs[name] = element.value;
+            }
+        }
+
+        return refs;
+    }
+
+    /**
+     * Set the inputs of the references form from the data of the edited feature.
+     *
+     * The fields road_code, offset and side of the Lizmap editing form are used first. The missing or empty ones
+     * are replaced by the references of the geometry of the feature, read when the editing form is displayed,
+     * like the marker codes and abscissas, which are always read from the geometry.
+     * Then the user can still change them in the references form.
+     * Invalid offset or side values are ignored: the default values of the inputs are kept.
+     * @param {HTMLFormElement|null} editingForm The Lizmap editing form
+     * @returns {boolean} True if a reference has been set, false otherwise
+     */
+    function setEditingReferencesFromData(editingForm) {
         const roadCodeInput = document.getElementById('rd_editing_road_code');
         const offsetInput = document.getElementById('rd_editing_offset');
         const sideInput = document.getElementById('rd_editing_side');
@@ -1410,21 +1467,19 @@ window.lizRoadNetwork = function () {
             return false;
         }
 
-        // Get the fields of the Lizmap editing form. Offset and side can be inputs or selects
-        const dataRoadCodeElement = editingForm.querySelector('input[name="road_code"]');
-        const dataOffsetElement = editingForm.querySelector('[name="offset"]');
-        const dataSideElement = editingForm.querySelector('[name="side"]');
+        // Fields of the Lizmap editing form first, else references of the geometry of the feature
+        const refs = Object.assign({}, ROAD_EDITION_DATA_REFERENCES || {}, getLizmapFormReferences(editingForm));
         let isSet = false;
 
         // Road code: copied as is
-        if (dataRoadCodeElement) {
-            roadCodeInput.value = dataRoadCodeElement.value;
+        if ('road_code' in refs) {
+            roadCodeInput.value = refs.road_code;
             isSet = true;
         }
 
         // Offset: a positive number, with a comma or a dot as decimal separator
-        if (dataOffsetElement) {
-            const offset = parseFloat(String(dataOffsetElement.value).trim().replace(',', '.'));
+        if ('offset' in refs) {
+            const offset = parseFloat(String(refs.offset).trim().replace(',', '.'));
             if (!isNaN(offset) && offset >= 0) {
                 offsetInput.value = offset;
                 isSet = true;
@@ -1432,10 +1487,19 @@ window.lizRoadNetwork = function () {
         }
 
         // Side: only left or right are allowed
-        if (dataSideElement) {
-            const side = String(dataSideElement.value).trim().toLowerCase();
+        if ('side' in refs) {
+            const side = String(refs.side).trim().toLowerCase();
             if (['left', 'right'].includes(side)) {
                 sideInput.value = side;
+                isSet = true;
+            }
+        }
+
+        // Marker codes and abscissas of the point, or of the start and end of the line
+        for (const name of ['marker_code', 'abscissa', 'marker_code_end', 'abscissa_end']) {
+            const input = document.getElementById(`rd_editing_${name}`);
+            if (input && name in refs) {
+                input.value = refs[name];
                 isSet = true;
             }
         }
@@ -1452,6 +1516,188 @@ window.lizRoadNetwork = function () {
     }
 
     /**
+     * Get the WKT of a point in EPSG:4326.
+     * @param {object} point The OpenLayers 2 point
+     * @param {object} projection The projection of the point
+     * @returns {string} The WKT of the point
+     */
+    function pointToWkt(point, projection) {
+        const clonedPoint = point.clone();
+        clonedPoint.transform(projection, 'EPSG:4326');
+        return `POINT(${clonedPoint.x} ${clonedPoint.y})`;
+    }
+
+    /**
+     * Get the point at the middle of the length of a line.
+     *
+     * For a multiline, the length is the sum of the lengths of its parts, without the gaps between them.
+     * @param {object} geometry The OpenLayers 2 linestring or multilinestring
+     * @returns {object|null} The OpenLayers 2 point, or null if the line has no vertex
+     */
+    function getLineMiddlePoint(geometry) {
+        const parts = geometry.CLASS_NAME == 'OpenLayers.Geometry.MultiLineString' ? geometry.components : [geometry];
+        const vertices = geometry.getVertices();
+        if (!vertices.length) {
+            return null;
+        }
+
+        // Walk along the segments of the parts, until half of the length
+        let remaining = parts.reduce((sum, part) => sum + part.getLength(), 0) / 2;
+        for (const part of parts) {
+            for (let i = 1; i < part.components.length; i++) {
+                const a = part.components[i - 1];
+                const b = part.components[i];
+                const length = a.distanceTo(b);
+                if (length > 0 && length >= remaining) {
+                    const ratio = remaining / length;
+                    return new OpenLayers.Geometry.Point(a.x + (b.x - a.x) * ratio, a.y + (b.y - a.y) * ratio);
+                }
+                remaining -= length;
+            }
+        }
+
+        // Line without length: its first vertex
+        return vertices[0].clone();
+    }
+
+    /**
+     * Run the Lizmap action get_references_from_point for the references of the edited feature.
+     * @param {string} wkt The WKT of the point, in EPSG:4326
+     * @param {number} vertexNumber The vertex number, among DATA_VERTEX_NUMBERS, returned with the references
+     * @param {string} roadCode The road code to use, or an empty string for the closest road
+     */
+    function runDataReferencesAction(wkt, vertexNumber, roadCode) {
+        lizMap.mainLizmap.action.runLizmapAction(
+            'get_references_from_point',
+            'layer',
+            ROAD_EDGES_LAYER_ID,
+            null,
+            wkt,
+            {"vertex_number": vertexNumber, "road_code": roadCode}
+        );
+    }
+
+    /**
+     * Read the references of the geometry of the edited feature, to fill the references form.
+     *
+     * The references of the point, or of the middle of the line, give the road code, offset and side
+     * used when the Lizmap editing form has no such fields: the middle of a line is rarely on an intersection,
+     * unlike its start. The road code of the Lizmap editing form is used, if any.
+     * For a line, the references of its start and end are then read on this road, see onDataReferencesReceived.
+     * @param {HTMLFormElement|null} editingForm The Lizmap editing form
+     * @returns {boolean} True if the references have been asked, false otherwise
+     */
+    function readEditingReferencesFromGeometry(editingForm) {
+        // Only for an existing feature
+        const featureIdInput = editingForm ? editingForm.querySelector('input[name="liz_featureId"]') : null;
+        if (!featureIdInput || !featureIdInput.value) {
+            return false;
+        }
+
+        // Geometry of the edited feature, in the OpenLayers 2 editing layer
+        const editLayer = lizMap.map.getLayersByName('editLayer')[0];
+        const feature = editLayer && editLayer.features.length ? editLayer.features[0] : null;
+        if (!feature || !feature.geometry) {
+            return false;
+        }
+        const geometry = feature.geometry;
+        const vertices = geometry.getVertices();
+        if (!vertices.length) {
+            return false;
+        }
+        const roadCode = getLizmapFormReferences(editingForm).road_code || '';
+
+        // Point: its references give all the references of the data
+        if (['OpenLayers.Geometry.Point', 'OpenLayers.Geometry.MultiPoint'].includes(geometry.CLASS_NAME)) {
+            runDataReferencesAction(pointToWkt(vertices[0], editLayer.projection), DATA_VERTEX_NUMBERS.road, roadCode);
+            return true;
+        }
+
+        // Line: keep its start and end, the first vertex of the first part and the last vertex of the last part,
+        // then read the references of its middle
+        ROAD_EDITION_DATA_LINE = {
+            start: pointToWkt(vertices[0], editLayer.projection),
+            end: pointToWkt(vertices[vertices.length - 1], editLayer.projection),
+            refs: {},
+        };
+        const middle = getLineMiddlePoint(geometry);
+        runDataReferencesAction(pointToWkt(middle, editLayer.projection), DATA_VERTEX_NUMBERS.road, roadCode);
+
+        return true;
+    }
+
+    /**
+     * Keep the references of the geometry of the edited feature, and set the references form.
+     *
+     * The references of the point, or of the middle of the line, give the road code, offset and side,
+     * and the marker code and abscissa of a point. For a line, the references of its start and end
+     * are then asked on the road of the data, and kept in the road direction once both are received.
+     * The offset and the abscissas are rounded to the step of their inputs (0.1 m).
+     * @param {object} evt The actionResultReceived event of the action get_references_from_point
+     * @returns {boolean} True if references have been received, false otherwise
+     */
+    function onDataReferencesReceived(evt) {
+        if (
+            !lizMap.editionPending
+            || !evt.features || evt.features.length != 1
+            || evt.features[0].getProperties().road_code === null
+        ) {
+            return false;
+        }
+        const refs = evt.features[0].getProperties();
+        const round = value => Math.round(parseFloat(value) * 10) / 10;
+        const editingForm = document.querySelector('form#jforms_view_edition');
+
+        // References of the point, or of the middle of the line: road code, offset and side
+        if (refs.vertex_number == DATA_VERTEX_NUMBERS.road) {
+            ROAD_EDITION_DATA_REFERENCES = {
+                road_code: refs.road_code,
+                offset: round(refs.offset),
+                side: refs.side,
+            };
+
+            // Line: references of its start and end, on the road of the Lizmap editing form or of its middle
+            if (ROAD_EDITION_DATA_LINE) {
+                const roadCode = getLizmapFormReferences(editingForm).road_code || refs.road_code;
+                runDataReferencesAction(ROAD_EDITION_DATA_LINE.start, DATA_VERTEX_NUMBERS.start, roadCode);
+                runDataReferencesAction(ROAD_EDITION_DATA_LINE.end, DATA_VERTEX_NUMBERS.end, roadCode);
+            } else {
+                ROAD_EDITION_DATA_REFERENCES.marker_code = refs.marker_code;
+                ROAD_EDITION_DATA_REFERENCES.abscissa = round(refs.abscissa);
+            }
+            if (!ROAD_EDITION_CHANGED_BY_USER) {
+                setEditingReferencesFromData(editingForm);
+            }
+            return true;
+        }
+
+        // References of the start or the end of the line: wait for both
+        if (!ROAD_EDITION_DATA_LINE || !ROAD_EDITION_DATA_REFERENCES) {
+            return false;
+        }
+        const tip = (refs.vertex_number == DATA_VERTEX_NUMBERS.start) ? 'start' : 'end';
+        ROAD_EDITION_DATA_LINE.refs[tip] = [refs.marker_code, round(refs.abscissa)];
+        const {start, end} = ROAD_EDITION_DATA_LINE.refs;
+        if (!start || !end) {
+            return true;
+        }
+
+        // Start and end in the road direction: the line may have been drawn in the opposite direction
+        const [first, last] = (start[0] > end[0] || (start[0] == end[0] && start[1] > end[1])) ? [end, start] : [start, end];
+        Object.assign(ROAD_EDITION_DATA_REFERENCES, {
+            marker_code: first[0],
+            abscissa: first[1],
+            marker_code_end: last[0],
+            abscissa_end: last[1],
+        });
+        if (!ROAD_EDITION_CHANGED_BY_USER) {
+            setEditingReferencesFromData(editingForm);
+        }
+
+        return true;
+    }
+
+    /**
      * Get references when the user modifies the geometry of the feature being edited.
      * @param {object} event The event object from the OpenLayers modify control
      */
@@ -1461,6 +1707,9 @@ window.lizRoadNetwork = function () {
         if (!lizMap.editionPending) {
             return;
         }
+
+        // The references of the data received later must not replace the ones of the modified geometry
+        ROAD_EDITION_CHANGED_BY_USER = true;
 
         // Get the edition layer config from the lizMap config
         const lizmapEditionLayer = lizMap.getLayerConfigById(event.layerId)[1];

@@ -5,6 +5,19 @@ import { authenticate, authFile, centerOnReferences, closestMapScale, mapScale, 
 // Zoom scale of the project road_network_tests, see tests/scripts/import_test_data.py
 const ZOOM_SCALE = 5000;
 
+/**
+ * Check the marker codes and abscissas of the references form of the editing form.
+ * @param {import('@playwright/test').Page} page The page
+ * @param {Array<string>} values The marker code and abscissa of the point or of the start of the line,
+ *                               then those of the end of the line, if any
+ */
+async function expectEditingMarkers(page, values) {
+    const ids = ['rd_editing_marker_code', 'rd_editing_abscissa', 'rd_editing_marker_code_end', 'rd_editing_abscissa_end'];
+    for (const [index, value] of values.entries()) {
+        await expect(page.locator(`#${ids[index]}`)).toHaveValue(value);
+    }
+}
+
 test.describe('Road network tools, with the right to use them', () => {
 
     test.use({ storageState: authFile('roaduser') });
@@ -83,6 +96,7 @@ test.describe('Road network tools, with the right to use them', () => {
         await expect(page.locator('#rd_editing_road_code')).toHaveValue('D100');
         await expect(page.locator('#rd_editing_offset')).toHaveValue('5');
         await expect(page.locator('#rd_editing_side')).toHaveValue('left');
+        await expectEditingMarkers(page, ['1', '150']);
 
         // The offset block is opened, since the data has an offset
         await expect(page.locator('details.road_network_offset_details')).toHaveAttribute('open', '');
@@ -92,6 +106,49 @@ test.describe('Road network tools, with the right to use them', () => {
         await page.locator('#rd_editing_offset').fill('2');
         await page.locator('#rd_editing_reset_geometry').click();
         await expect(page.locator('#rd_editing_offset')).toHaveValue('5');
+    });
+
+    test('Editing form: offset and side of the geometry, without references in the fields', async ({ page }) => {
+        await openMap(page);
+
+        // Tree 4 of the demo data: empty fields, geometry at D101, marker 3 + 50 m, 2.5 m on the right
+        const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_trees.id);
+        await page.evaluate(id => window.lizMap.launchEdition(id, '4'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await expect(page.locator('#rd_editing_road_code')).toHaveValue('D101');
+        await expect(page.locator('#rd_editing_offset')).toHaveValue('2.5');
+        await expect(page.locator('#rd_editing_side')).toHaveValue('right');
+        await expectEditingMarkers(page, ['3', '50']);
+
+        // The values of the geometry are set again by the button Reset
+        await page.locator('details.road_network_details > summary').click();
+        await page.locator('#rd_editing_offset').fill('1');
+        await page.locator('#rd_editing_marker_code').fill('0');
+        await page.locator('#rd_editing_reset_geometry').click();
+        await expect(page.locator('#rd_editing_offset')).toHaveValue('2.5');
+        await expectEditingMarkers(page, ['3', '50']);
+    });
+
+    test('Editing form: references of a line, with or without references in the fields', async ({ page }) => {
+        await openMap(page);
+        const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_safety_barriers.id);
+
+        // Safety barrier 1 of the demo data: D100, from marker 1 + 120 m to marker 2 + 180 m, 2 m on the right
+        await page.evaluate(id => window.lizMap.launchEdition(id, '1'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await expect(page.locator('#rd_editing_road_code')).toHaveValue('D100');
+        await expect(page.locator('#rd_editing_offset')).toHaveValue('2');
+        await expectEditingMarkers(page, ['1', '120', '2', '180']);
+
+        // Safety barrier 4: empty fields, geometry on D102, from marker 2 + 50 m to marker 3 + 100 m, 2.5 m on the left.
+        // The road, the offset and the side are read from the middle of the line
+        await openMap(page);
+        await page.evaluate(id => window.lizMap.launchEdition(id, '4'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await expect(page.locator('#rd_editing_road_code')).toHaveValue('D102');
+        await expect(page.locator('#rd_editing_offset')).toHaveValue('2.5');
+        await expect(page.locator('#rd_editing_side')).toHaveValue('left');
+        await expectEditingMarkers(page, ['2', '50', '3', '100']);
     });
 
     test('Popup of a line: split and merge buttons', async ({ page }) => {

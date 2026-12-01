@@ -14,3 +14,5 @@
   in the language of the user (English and French)
 * **Lizmap actions**: the tools are not loaded if the actions of the edges layer or the functions
   `lizmap_get_data` and `query_to_geojson` are missing, with a message in the Lizmap admin log
+* **Editing**: references of the edited object read from its geometry when the form is opened,
+  and road code, offset and side from the middle of a line when the form has no such fields

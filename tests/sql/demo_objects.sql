@@ -64,6 +64,14 @@ FROM updated_trees AS u
 WHERE t.id = u.id
 ;
 
+-- Tree without references in its fields, only a geometry: D101, marker 3 + 50 m, 2.5 m on the right.
+-- The script reads the road code, offset and side from its geometry when editing it
+INSERT INTO road_graph.demo_trees (species, geom)
+SELECT
+    'Birch',
+    (road_graph.get_road_point_from_reference('D101', 3, 50, 2.5, 'right')->>'geom')::geometry(POINT, 2154)
+;
+
 -- demo safety barriers table
 DROP TABLE IF EXISTS road_graph.demo_safety_barriers;
 CREATE TABLE road_graph.demo_safety_barriers (
@@ -121,6 +129,15 @@ UPDATE road_graph.demo_safety_barriers AS b
 SET geom = u.geom
 FROM updated_barriers AS u
 WHERE b.id = u.id
+;
+
+-- Safety barrier without references in its fields, only a geometry: D102, from marker 2 + 50 m
+-- to marker 3 + 100 m, 2.5 m on the left. The script reads its references from its geometry when editing it
+INSERT INTO road_graph.demo_safety_barriers (material, geom)
+SELECT
+    'Steel',
+    (road_graph.get_road_substring_from_references('D102', 2, 50, 3, 100, 2.5, 'left')->>'geom')
+        ::geometry(MULTILINESTRING, 2154)
 ;
 
 COMMIT;
