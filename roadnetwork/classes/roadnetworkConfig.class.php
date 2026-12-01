@@ -40,6 +40,27 @@ class roadnetworkConfig
         ),
     );
 
+    /**
+     * Lizmap actions used by the script on the edges layer: they must be in the actions file of the project.
+     * The actions split_line_by_point and merge_selected_lines, on the layers of the managed objects, are optional.
+     */
+    public const REQUIRED_ACTIONS = array(
+        'get_references_from_point',
+        'get_road_point_from_reference',
+        'get_road_substring_from_references',
+        'get_edge_start_or_end_tip_from_references',
+    );
+
+    /**
+     * Functions of the Lizmap actions which must exist in the database of the edges layer:
+     * lizmap_get_data(json) is run by Lizmap for the actions, and uses query_to_geojson(text),
+     * called without schema like in the example of the plugin documentation.
+     */
+    public const REQUIRED_FUNCTIONS = array(
+        'public.lizmap_get_data(json)',
+        'query_to_geojson(text)',
+    );
+
     /** @var array<string, null|array> Configurations already read during the request, by project */
     protected static $configs = array();
 
@@ -88,13 +109,22 @@ class roadnetworkConfig
 
         // Required edges layer
         $edgesLayerId = trim($variables[self::EDGES_LAYER_VARIABLE]);
-        if ($edgesLayerId === '' || !$p->getLayer($edgesLayerId)) {
+        $edgesLayer = $edgesLayerId === '' ? null : $p->getLayer($edgesLayerId);
+        if (!$edgesLayer) {
             self::warn(
                 $repository,
                 $project,
                 'the layer "' . $edgesLayerId . '" of the variable ' . self::EDGES_LAYER_VARIABLE
                 . ' does not exist, the road network tools are not loaded'
             );
+
+            return null;
+        }
+
+        // Required Lizmap actions, in the actions file and in the database
+        $error = self::checkActions($repository, $project, $edgesLayer);
+        if ($error !== null) {
+            self::warn($repository, $project, $error . ', the road network tools are not loaded');
 
             return null;
         }
@@ -164,6 +194,67 @@ class roadnetworkConfig
                 }
 
                 return $rights;
+        }
+
+        return null;
+    }
+
+    /**
+     * Check the Lizmap actions used by the script on the edges layer.
+     *
+     * The actions of REQUIRED_ACTIONS must be in the actions file of the project (.qgs.action), for the edges layer,
+     * and the functions of REQUIRED_FUNCTIONS, run by Lizmap for these actions, must exist
+     * in the PostgreSQL database of the edges layer.
+     *
+     * @param string          $repository Repository key
+     * @param string          $project    Project key
+     * @param qgisVectorLayer $edgesLayer The edges layer
+     *
+     * @return null|string The error, or null if the actions can be used
+     */
+    public static function checkActions($repository, $project, $edgesLayer)
+    {
+        // Actions file of the project, read by the action module of Lizmap
+        jClasses::inc('action~actionConfig');
+        $actionConfig = new actionConfig($repository, $project);
+        if (!$actionConfig->getStatus()) {
+            return 'no Lizmap actions file for the project';
+        }
+        $missing = array();
+        foreach (self::REQUIRED_ACTIONS as $actionName) {
+            if (!$actionConfig->getAction($actionName, $edgesLayer->getId())) {
+                $missing[] = $actionName;
+            }
+        }
+        if ($missing) {
+            return 'the Lizmap actions ' . implode(', ', $missing) . ' are missing for the edges layer';
+        }
+
+        // Functions of the actions, in the database of the edges layer
+        if ($edgesLayer->getProvider() != 'postgres') {
+            return 'the edges layer is not a PostgreSQL layer';
+        }
+
+        try {
+            // One query for all the functions: the name of each missing function
+            $cnx = $edgesLayer->getDatasourceConnection();
+            $values = array();
+            foreach (self::REQUIRED_FUNCTIONS as $function) {
+                $values[] = '(' . $cnx->quote($function) . ')';
+            }
+            $result = $cnx->query(
+                'SELECT f.name FROM (VALUES ' . implode(', ', $values) . ') AS f(name)'
+                . ' WHERE to_regprocedure(f.name) IS NULL'
+            );
+            $missing = array();
+            foreach ($result as $record) {
+                $missing[] = $record->name;
+            }
+        } catch (Exception $e) {
+            return 'the database of the edges layer cannot be queried: ' . $e->getMessage();
+        }
+        if ($missing) {
+            return 'missing functions in the database of the edges layer: ' . implode(', ', $missing);
         }
 
         return null;

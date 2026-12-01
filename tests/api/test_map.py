@@ -1,5 +1,7 @@
 """Map page of the test projects: configuration, files and mini-dock added by the listeners of the module."""
 
+import subprocess
+
 import pytest
 import requests
 
@@ -55,9 +57,18 @@ def test_invalid_values_replaced_by_defaults(roaduser: requests.Session):
         assert config[key] == value, key
 
 
-@pytest.mark.parametrize("project", ["road_network_no_module", "road_network_wrong_layer"])
+@pytest.mark.parametrize(
+    "project",
+    [
+        "road_network_no_module",
+        "road_network_wrong_layer",
+        "road_network_no_actions",
+        "road_network_missing_actions",
+    ],
+)
 def test_project_without_module(roaduser: requests.Session, project: str):
-    """Nothing is added for a project without the variable of the edges layer, or with a missing layer"""
+    """Nothing is added for a project without the variable of the edges layer, with a missing layer,
+    without the actions file, or without some actions of the edges layer"""
     html = map_page(roaduser, project)
     assert module_config(html) is None
     assert module_files(html) == []
@@ -85,3 +96,31 @@ def test_dictionary(roaduser: requests.Session):
     assert not [key for key in config["dict"] if key.startswith("action.")]
     assert config["texts"]["Get the references at a point"] == "Get the references at a point"
     assert "An error occurred while splitting the line: {detail}" in config["texts"]
+
+
+def run_sql(sql: str):
+    """Run a SQL query in the PostgreSQL database of the docker stack, as the role lizmap.
+
+    :param sql: The SQL query
+    """
+    subprocess.run(
+        ["docker", "compose", "exec", "-T", "pgsql", "psql", "-U", "lizmap", "-d", "lizmap", "-c", sql],
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.mark.parametrize("function", ["public.lizmap_get_data(json)", "public.query_to_geojson(text)"])
+def test_no_tools_without_database_function(roaduser: requests.Session, function: str):
+    """Nothing is added if a function of the actions does not exist in the database:
+    lizmap_get_data, or query_to_geojson used by lizmap_get_data"""
+    name = function.split(".")[1].split("(")[0]
+    arguments = function[function.index("(") :]
+    run_sql(f"ALTER FUNCTION {function} RENAME TO {name}_renamed")
+    try:
+        html = map_page(roaduser, "road_network_tests")
+        assert module_config(html) is None
+        assert not has_dock(html)
+    finally:
+        run_sql(f"ALTER FUNCTION public.{name}_renamed{arguments} RENAME TO {name}")
+    assert module_config(map_page(roaduser, "road_network_tests")) is not None

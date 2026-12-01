@@ -47,6 +47,8 @@ make test
     | `road_network_invalid` | Invalid optional values, replaced by the default values |
     | `road_network_wrong_layer` | Edges layer which does not exist: the module is not used |
     | `road_network_no_module` | No variable: the module is not used |
+    | `road_network_no_actions` | No Lizmap actions file: the module is not used |
+    | `road_network_missing_actions` | Actions of the edges layer missing: the module is not used |
 
 * `make import-lizmap-acl` gives the rights on the repository `tests`, and creates the users
   (the password is the login):
@@ -54,7 +56,8 @@ make test
   * `roaduser`, also in the group `roadnetwork_lizmap` created by the installer of the module,
     with the right to use the tools. The user `admin` is also in this group.
 * `make test` runs the tests of `api/` with [uv](https://docs.astral.sh/uv/): they check the map page
-  as anonymous, `viewer`, `roaduser` and `admin`.
+  as anonymous, `viewer`, `roaduser` and `admin`. One test renames the function `lizmap_get_data`
+  during the test, with `docker compose exec`.
 * `make ci` runs all these steps, it is used by the GitHub workflow `.github/workflows/tests.yml`,
   with Lizmap Web Client 3.9 and 3.10.
 * ⚠️ `make clean` deletes the PostgreSQL volume, with all the data of the stack.

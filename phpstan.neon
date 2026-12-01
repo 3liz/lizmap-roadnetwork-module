@@ -11,4 +11,4 @@ parameters:
 		- '#on an unknown class lizmap#'
 		- '#unknown class Lizmap\\App\\LocalesLoader#'
 		- '#unknown class (lizmapMapDockItem|qgisVectorLayer)#'
-		- '#class (lizmapMapDockItem|qgisVectorLayer) not found#'
+		- '#class (lizmapMapDockItem|qgisVectorLayer|actionConfig) not found#'

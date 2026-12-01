@@ -68,6 +68,15 @@ PROJECTS = {
     },
     # No variable: the module is not used
     "road_network_no_module": {},
+    # No actions file, or actions missing for the edges layer, see PROJECT_ACTIONS: the module is not used
+    "road_network_no_actions": {"road_network_edges_layer_id": EDGES_LAYER_ID},
+    "road_network_missing_actions": {"road_network_edges_layer_id": EDGES_LAYER_ID},
+}
+# Lizmap actions of the projects, by name, when not all the actions of the plugin documentation:
+# None for no actions file
+PROJECT_ACTIONS = {
+    "road_network_no_actions": None,
+    "road_network_missing_actions": ["get_references_from_point", "split_line_by_point"],
 }
 # Demo layers of managed objects, with references, offset and side, which can be edited in Lizmap:
 # name => QGIS geometry type of the data source, Lizmap geometry type
@@ -224,8 +233,15 @@ def create_projects():
             sys.exit(f"Unable to write the project {path}")
         Path(f"{path}.cfg").write_text(json.dumps(config, indent=4, ensure_ascii=False), encoding="utf-8")
 
-        # Lizmap actions of the plugin documentation
-        shutil.copyfile(ACTIONS_FILE, f"{path}.action")
+        # Lizmap actions of the plugin documentation, all of them or only some of them
+        action_file = Path(f"{path}.action")
+        action_file.unlink(missing_ok=True)
+        if name not in PROJECT_ACTIONS:
+            shutil.copyfile(ACTIONS_FILE, action_file)
+        elif PROJECT_ACTIONS[name] is not None:
+            actions = json.loads(ACTIONS_FILE.read_text(encoding="utf-8"))
+            actions = [action for action in actions if action["name"] in PROJECT_ACTIONS[name]]
+            action_file.write_text(json.dumps(actions, indent=4), encoding="utf-8")
         print(f"Lizmap project {path} created")
 
     # The model is not a project of the repository
