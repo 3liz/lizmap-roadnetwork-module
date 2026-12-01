@@ -100,6 +100,15 @@ The keys `action.*` translate the titles of the Lizmap actions and the messages 
 from their English text: if this text is changed in the actions file or in the function `lizmap_get_data`,
 it is displayed without translation.
 
+The translations are done on [Transifex](https://app.transifex.com/3liz-1/road-network/),
+in the project of the QGIS plugin road network (resources `lizmap-module-dictionary` and `lizmap-module-default`).
+The English files are sent to Transifex by the CI, and the translations are downloaded before a release:
+
+```bash
+export TRANSIFEX_TOKEN=...
+make transifex-pull
+```
+
 ## Development
 
 Linters:

@@ -1,0 +1,4 @@
+# Dependencies of tools/transifex_locales.py
+requests==2.33.1
+six==1.17.0
+transifex-python==3.7.0

@@ -1,5 +1,5 @@
 SHELL = bash
-.PHONY: lint check-dictionary eslint eslint-fix stylelint stylelint-fix php-cs-fixer php-cs-fixer-fix phpstan
+.PHONY: lint check-dictionary transifex-push transifex-pull transifex-status eslint eslint-fix stylelint stylelint-fix php-cs-fixer php-cs-fixer-fix phpstan
 
 # Same version of PHP-CS-Fixer as Lizmap Web Client, it must match the one of .github/workflows/test-lint-php.yml
 PHP_CS_FIXER_IMAGE=ghcr.io/php-cs-fixer/php-cs-fixer:3.69-php8.1
@@ -49,3 +49,18 @@ phpstan: vendor
 	else \
 		echo "No PHP file to analyse"; \
 	fi
+
+# Translations of the locale files with Transifex, in the project of the QGIS plugin road network.
+# The API token is given by the environment variable TRANSIFEX_TOKEN
+TRANSIFEX=uv run --no-project --with-requirements tools/requirements-transifex.txt python tools/transifex_locales.py
+
+# Send the English locale files
+transifex-push:
+	$(TRANSIFEX) push
+
+# Get the translations, to commit before a release
+transifex-pull:
+	$(TRANSIFEX) pull
+
+transifex-status:
+	$(TRANSIFEX) status

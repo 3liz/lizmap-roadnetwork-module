@@ -1,0 +1,28 @@
+name: Transifex 🗺
+
+# English locale files of the module sent to Transifex, in the project of the QGIS plugin road network.
+# The translations are downloaded with "make transifex-pull", and committed before a release.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'roadnetwork/locales/en_US/**'
+      - 'tools/transifex_locales.py'
+  workflow_dispatch:
+
+jobs:
+  push:
+    name: Push to Transifex
+    runs-on: ubuntu-latest
+    if: github.repository_owner == '3liz'
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Push the English locale files
+        run: make transifex-push
+        env:
+          TRANSIFEX_TOKEN: ${{ secrets.TRANSIFEX_TOKEN }}
