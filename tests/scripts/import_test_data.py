@@ -39,6 +39,16 @@ ACTIONS_FILE = PLUGIN / "docs" / "media" / "lizmap_action_file_example.json"
 REPOSITORY = Path("/srv/projects/tests")
 # Id of the edges layer in the administration project of the plugin
 EDGES_LAYER_ID = "edges_7df8a321_25e8_4a67_9bf8_796e4782e147"
+# Project variables of the module
+MODULE_VARIABLES = (
+    "road_network_edges_layer_id",
+    "road_network_roads_layer_name",
+    "road_network_roads_order_field",
+    "road_network_min_scale",
+    "road_network_zoom_scale",
+    "road_network_split_rights",
+    "road_network_merge_rights",
+)
 # Projects created, with their project variables of the module
 PROJECTS = {
     # All the variables, with valid values
@@ -305,8 +315,11 @@ def create_projects():
         project.writeEntry("WMSServiceTitle", "/", title)
         project.writeEntry("WMSServiceAbstract", "/", abstract)
 
-        # Variables of the module, keeping the other variables of the model
-        custom = dict(project.customVariables())
+        # Variables of the module, keeping the other variables of the model: the variables of the module
+        # set in the model, like the edges layer of the administration project, are replaced
+        custom = {
+            key: value for key, value in project.customVariables().items() if key not in MODULE_VARIABLES
+        }
         custom.update(variables)
         project.setCustomVariables(custom)
         if not project.write(str(path)):

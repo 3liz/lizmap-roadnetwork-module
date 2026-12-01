@@ -73,6 +73,8 @@ The tools are only loaded for the users with this right.
 
 The module is configured with variables of the QGIS project (*Project properties* > *Variables*).
 It is used only for the projects with the variable `road_network_edges_layer_id`.
+The algorithm **Configure the project for Lizmap** of the QGIS plugin road network sets them
+in the current project.
 
 | Variable | Default value | Description |
 |----------|---------------|-------------|
