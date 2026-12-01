@@ -1,0 +1,26 @@
+{
+  "name": "lizmap-roadnetwork-module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Linters of the module",
+  "type": "module",
+  "scripts": {
+    "eslint-check": "eslint roadnetwork/www tests/e2e --no-error-on-unmatched-pattern --max-warnings=0",
+    "eslint-fix": "eslint roadnetwork/www tests/e2e --no-error-on-unmatched-pattern --fix --max-warnings=0",
+    "stylelint-check": "stylelint \"roadnetwork/www/**/*.css\" --allow-empty-input",
+    "stylelint-fix": "stylelint \"roadnetwork/www/**/*.css\" --allow-empty-input --fix"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3liz/lizmap-roadnetwork-module.git"
+  },
+  "author": "3liz",
+  "license": "MPL-2.0",
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "eslint": "^9.18.0",
+    "eslint-plugin-jsdoc": "^50.6.2",
+    "stylelint": "^16.13.2",
+    "stylelint-config-standard": "^37.0.0"
+  }
+}

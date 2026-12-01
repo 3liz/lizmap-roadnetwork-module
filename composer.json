@@ -1,0 +1,45 @@
+{
+    "name": "lizmap/lizmap-roadnetwork-module",
+    "type": "jelix-module",
+    "description": "Jelix module for Lizmap, which adds the tools of the QGIS plugin road network in the map",
+    "keywords": ["module", "jelix", "lizmap", "road", "network", "references"],
+    "homepage": "https://github.com/3liz/lizmap-roadnetwork-module",
+    "license": "MPL-2.0",
+    "authors": [
+        {
+            "name": "3liz",
+            "email": "info@3liz.com"
+        }
+    ],
+    "require": {
+        "php": ">=8.1"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "jelix/jelix": "^1.8"
+    },
+    "minimum-stability": "stable",
+    "scripts": {
+        "phpstan": "./vendor/bin/phpstan analyse -c phpstan.neon"
+    },
+    "config": {
+        "allow-plugins": {
+            "jelix/composer-module-setup": true
+        }
+    },
+    "extra": {
+        "jelix": {
+            "modules": [
+                "roadnetwork/"
+            ],
+            "autoconfig-access-16": {
+                "lizmap@3liz.com": {
+                    "roadnetwork": {
+                        "__global": 1,
+                        "index": 2
+                    }
+                }
+            }
+        }
+    }
+}

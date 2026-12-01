@@ -1,0 +1,37 @@
+name: Lint JS & CSS 🚨
+
+on:
+  push:
+    paths:
+      - '**.js'
+      - '**.mjs'
+      - '**.css'
+      - 'package.json'
+      - '.github/workflows/test-lint-js.yml'
+  pull_request:
+    paths:
+      - '**.js'
+      - '**.mjs'
+      - '**.css'
+      - 'package.json'
+      - '.github/workflows/test-lint-js.yml'
+
+jobs:
+  lint:
+    name: ESLint & Stylelint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+
+      - name: Install modules
+        run: npm install
+
+      - name: ESLint
+        run: npm run eslint-check
+
+      - name: Stylelint
+        run: npm run stylelint-check

@@ -1,0 +1,36 @@
+name: Lint PHP 🚨
+
+on:
+  push:
+    paths:
+      - '**.php'
+      - 'composer.json'
+      - 'phpstan.neon'
+      - '.github/workflows/test-lint-php.yml'
+  pull_request:
+    paths:
+      - '**.php'
+      - 'composer.json'
+      - 'phpstan.neon'
+      - '.github/workflows/test-lint-php.yml'
+
+jobs:
+  php-cs-fixer:
+    name: PHP-CS-Fixer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: PHP-CS-Fixer
+        # Same version as Lizmap Web Client, it must match the one of the Makefile
+        uses: docker://ghcr.io/php-cs-fixer/php-cs-fixer:3.69-php8.1
+        with:
+          args: check --allow-risky=yes --diff
+
+  phpstan:
+    name: PHPStan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: PHPStan
+        # Composer in Docker, see the Makefile
+        run: make phpstan

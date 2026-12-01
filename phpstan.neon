@@ -1,0 +1,11 @@
+parameters:
+	scanDirectories:
+		- vendor/
+	level: 0
+	paths:
+		- roadnetwork
+	ignoreErrors:
+		# Classes of Lizmap Web Client, not installed with Composer
+		- '#on an unknown class lizmap#'
+		- '#unknown class (lizmapMapDockItem|qgisVectorLayer)#'
+		- '#class (lizmapMapDockItem|qgisVectorLayer) not found#'

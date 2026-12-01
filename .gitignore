@@ -1,0 +1,30 @@
+.idea/
+.vscode/
+*.code-workspace
+*~
+*.orig
+*.rej
+*.swp
+*.log
+
+node_modules/
+vendor/
+composer.lock
+.php_cs.cache
+
+# Tests
+tests/.env
+tests/lizmap/www/
+tests/lizmap/var/
+tests/lizmap/qgis-server-plugins/
+tests/e2e/node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+tests/e2e/blob-report/
+tests/e2e/playwright/.cache/
+.venv/
+__pycache__/
+.pytest_cache/
+
+# QGIS useless files
+*_attachments.zip
