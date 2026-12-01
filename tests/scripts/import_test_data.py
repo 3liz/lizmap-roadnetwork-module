@@ -11,7 +11,6 @@ the SQL files of the tests in /srv/sql.
 """
 
 import json
-import shutil
 import sys
 
 from pathlib import Path
@@ -85,6 +84,8 @@ DEMO_LAYERS = {
     "demo_safety_barriers": ("MultiLineString", "line"),
 }
 DEMO_GROUP = "Demo"
+# Lizmap actions on the lines of the managed objects: split and merge
+LINE_ACTIONS = ("split_line_by_point", "merge_selected_lines")
 # Metadata of the Lizmap configuration accepted by all the versions of Lizmap Web Client supported
 # by the module: those of the administration project are refused by Lizmap Web Client 3.8 and above
 LIZMAP_METADATA = {
@@ -159,6 +160,11 @@ def add_demo_layers(project: QgsProject, config: dict, templates: dict):
             sys.exit(f"The demo layer {name} is not valid: {uri}")
         project.addMapLayer(layer, False)
         group.addLayer(layer)
+
+        # Published in WFS: the editing of Lizmap reads the feature with WFS
+        wfs_layers, _ = project.readListEntry("WFSLayers", "/")
+        project.writeEntry("WFSLayers", "/", [*wfs_layers, layer.id()])
+        project.writeEntry("WFSLayersPrecision", "/" + layer.id(), 8)
         extent = layer.extent()
 
         # Lizmap configuration of the layer, from the one of the model, with the popup, and its editing:
@@ -233,14 +239,18 @@ def create_projects():
             sys.exit(f"Unable to write the project {path}")
         Path(f"{path}.cfg").write_text(json.dumps(config, indent=4, ensure_ascii=False), encoding="utf-8")
 
-        # Lizmap actions of the plugin documentation, all of them or only some of them
+        # Lizmap actions of the plugin documentation, all of them or only some of them.
+        # The split and merge actions are used on the demo safety barriers
         action_file = Path(f"{path}.action")
         action_file.unlink(missing_ok=True)
-        if name not in PROJECT_ACTIONS:
-            shutil.copyfile(ACTIONS_FILE, action_file)
-        elif PROJECT_ACTIONS[name] is not None:
+        if PROJECT_ACTIONS.get(name, ()) is not None:
+            barriers_id = project.mapLayersByName("demo_safety_barriers")[0].id()
             actions = json.loads(ACTIONS_FILE.read_text(encoding="utf-8"))
-            actions = [action for action in actions if action["name"] in PROJECT_ACTIONS[name]]
+            if name in PROJECT_ACTIONS:
+                actions = [action for action in actions if action["name"] in PROJECT_ACTIONS[name]]
+            for action in actions:
+                if action["name"] in LINE_ACTIONS:
+                    action["layers"] = [barriers_id]
             action_file.write_text(json.dumps(actions, indent=4), encoding="utf-8")
         print(f"Lizmap project {path} created")
 

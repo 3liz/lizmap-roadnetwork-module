@@ -1,0 +1,148 @@
+// @ts-check
+import { test, expect } from '@playwright/test';
+import { authenticate, authFile, centerOnReferences, closestMapScale, mapScale, openMap } from './globals.js';
+
+// Zoom scale of the project road_network_tests, see tests/scripts/import_test_data.py
+const ZOOM_SCALE = 5000;
+
+test.describe('Road network tools, with the right to use them', () => {
+
+    test.use({ storageState: authFile('roaduser') });
+
+    test('Mini-dock with the list of roads, without error', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await openMap(page);
+
+        // Mini-dock created by the module, in English
+        const dock = page.locator('#road_network');
+        await expect(dock).toBeVisible();
+        await expect(dock.locator('h3 .text')).toHaveText(/Road network/);
+        await expect(page.locator('label[for="rd_toggle_hover"]')).toHaveText('Enable calculation on hover');
+
+        // List of the roads, read with WFS by the script
+        await expect.poll(() => page.locator('#rd_road_code_list option').count()).toBeGreaterThan(100);
+        expect(errors).toEqual([]);
+    });
+
+    test('Center: zoom on the point of the references', async ({ page }) => {
+        await openMap(page);
+        // Expected scale calculated before the zoom: the scale of the Lizmap state is updated after the view
+        const expected = await closestMapScale(page, ZOOM_SCALE);
+        await centerOnReferences(page, { road: 'D100', marker: 1, abscissa: 100 });
+
+        // The map is zoomed at the scale of the map closest to the zoom scale of the project
+        await expect.poll(() => mapScale(page)).toBe(expected);
+    });
+
+    test('Click on the map: references of the clicked point', async ({ page }) => {
+        await openMap(page);
+        const expected = await closestMapScale(page, ZOOM_SCALE);
+        await centerOnReferences(page, { road: 'D100', marker: 1, abscissa: 100 });
+        await expect.poll(() => mapScale(page)).toBe(expected);
+
+        // Empty the form, then click on the center of the map, where the point of the references is
+        await page.locator('#rd_road_code').fill('');
+        await page.locator('#rd_marker_code').fill('0');
+        await page.locator('#rd_abscissa').fill('0');
+        const map = page.locator('#newOlMap');
+        const box = await map.boundingBox();
+        if (!box) {
+            throw new Error('No map');
+        }
+        const response = page.waitForResponse(r => r.url().includes('action') && r.request().method() == 'POST');
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await response;
+
+        await expect(page.locator('#rd_road_code')).toHaveValue('D100');
+        await expect(page.locator('#rd_marker_code')).toHaveValue('1');
+        const abscissa = Number(await page.locator('#rd_abscissa').inputValue());
+        expect(Math.abs(abscissa - 100)).toBeLessThanOrEqual(5);
+    });
+
+    test('Hover tool deactivated when the mini-dock is closed', async ({ page }) => {
+        await openMap(page);
+        const toggle = page.locator('#rd_toggle_hover');
+        await toggle.check();
+        await expect(toggle).toBeChecked();
+
+        // Close button of the mini-dock title
+        await page.locator('#road_network .btn-roadnetwork-clear').click();
+        await expect(page.locator('#mapmenu li.road_network')).not.toHaveClass(/active/);
+        await expect(toggle).not.toBeChecked();
+    });
+
+    test('Editing form: offset and side of the data', async ({ page }) => {
+        await openMap(page);
+
+        // Tree 1 of the demo data: D100, marker 1 + 150 m, 5 m on the left
+        const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_trees.id);
+        await page.evaluate(id => window.lizMap.launchEdition(id, '1'), layerId);
+        const form = page.locator('#road_network_editing_form');
+        await expect(form).toBeAttached();
+        await expect(page.locator('#rd_editing_road_code')).toHaveValue('D100');
+        await expect(page.locator('#rd_editing_offset')).toHaveValue('5');
+        await expect(page.locator('#rd_editing_side')).toHaveValue('left');
+
+        // The offset block is opened, since the data has an offset
+        await expect(page.locator('details.road_network_offset_details')).toHaveAttribute('open', '');
+
+        // The values of the data are set again by the button Reset
+        await page.locator('details.road_network_details > summary').click();
+        await page.locator('#rd_editing_offset').fill('2');
+        await page.locator('#rd_editing_reset_geometry').click();
+        await expect(page.locator('#rd_editing_offset')).toHaveValue('5');
+    });
+
+    test('Popup of a line: split and merge buttons', async ({ page }) => {
+        await openMap(page);
+
+        // Safety barrier 1 of the demo data: D100, from marker 1 + 120 m to marker 2 + 180 m, 2 m on the right
+        const expected = await closestMapScale(page, ZOOM_SCALE);
+        await centerOnReferences(page, { road: 'D100', marker: 1, abscissa: 150, offset: 2, side: 'right' });
+        await expect.poll(() => mapScale(page)).toBe(expected);
+
+        // Click on the line, at the center of the map: popup of the barrier
+        const box = await page.locator('#newOlMap').boundingBox();
+        if (!box) {
+            throw new Error('No map');
+        }
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        const barrier = page.locator('div.lizmapPopupSingleFeature[data-layer-id^="demo_safety_barriers"]').first();
+        await expect(barrier).toBeVisible();
+
+        // Buttons added by the script: the user can edit the layer, with the rights of the project variables
+        await expect(barrier.locator('button.road_network_btn[data-action-name="split_line_by_point"]')).toHaveCount(1);
+        await expect(barrier.locator('button.road_network_btn[data-action-name="merge_selected_lines"]')).toHaveCount(1);
+    });
+});
+
+test.describe('Road network tools, in French', () => {
+
+    // New session, with the French language of the browser: the language is kept in the session of Lizmap
+    test.use({ storageState: { cookies: [], origins: [] }, locale: 'fr-FR' });
+
+    test('Mini-dock and texts of the script in the language of the user', async ({ page }) => {
+        await authenticate(page, 'roaduser', false);
+        await openMap(page);
+        await expect(page.locator('#road_network h3 .text')).toHaveText(/Graphe routier/);
+        await expect(page.locator('label[for="rd_toggle_hover"]')).toHaveText('Activer le calcul au survol');
+
+        // Texts given to the script by the module
+        const title = await page.evaluate(() => window.roadNetworkConfig.dict['dock.title']);
+        expect(title).toBe('Graphe routier');
+    });
+});
+
+test.describe('Road network tools, without the right to use them', () => {
+
+    test.use({ storageState: authFile('viewer') });
+
+    test('No mini-dock and no script', async ({ page }) => {
+        await page.goto('index.php/view/map?repository=tests&project=road_network_tests');
+        await page.waitForFunction(() => window.lizMap && window.lizMap.mainLizmap && window.lizMap.mainLizmap.map);
+        await expect(page.locator('#mapmenu li.road_network')).toHaveCount(0);
+        expect(await page.evaluate(() => typeof window.roadNetworkConfig)).toBe('undefined');
+        expect(await page.evaluate(() => typeof window.lizRoadNetwork)).toBe('undefined');
+    });
+});

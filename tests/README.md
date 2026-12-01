@@ -58,6 +58,11 @@ make test
 * `make test` runs the tests of `api/` with [uv](https://docs.astral.sh/uv/): they check the map page
   as anonymous, `viewer`, `roaduser` and `admin`. One test renames the function `lizmap_get_data`
   during the test, with `docker compose exec`.
+* `make e2e` runs the end-to-end tests of `e2e/` with [Playwright](https://playwright.dev/) and Chromium,
+  as `roaduser` (in English and in French) and `viewer`: mini-dock and list of the roads, zoom on the references,
+  references of a clicked point, hover tool, offset and side of the data in the editing form,
+  and split and merge buttons in the popup of a safety barrier.
+  The demo layers are published in WFS for these tests.
 * `make ci` runs all these steps, it is used by the GitHub workflow `.github/workflows/tests.yml`,
   with Lizmap Web Client 3.9 and 3.10.
 * ⚠️ `make clean` deletes the PostgreSQL volume, with all the data of the stack.

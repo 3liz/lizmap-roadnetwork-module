@@ -1,6 +1,6 @@
 SHELL = bash
 .ONESHELL:
-.PHONY: env
+.PHONY: env test e2e ci
 #
 
 LIZMAP_DIR=$(shell pwd)/lizmap
@@ -53,7 +53,8 @@ main:
 			install-module: install the module in Lizmap
 			import-test-data: create the database structure, the test data and the Lizmap projects
 			import-lizmap-acl: rights and users of the tests
-			test:  run the tests of the module, on a running stack with the test data
+			test:  run the API tests of the module, on a running stack with the test data
+			e2e:   run the end-to-end tests of the module with Playwright, on a running stack with the test data
 			ci:    run the stack, install the module, the test data and the rights, then run the tests
 
 			Note: an environment file for docker compose is created at each 'run'.
@@ -170,4 +171,13 @@ import-lizmap-acl:
 test:
 	LIZMAP_URL=http://$(LIZMAP_PORT) uv run --no-project --with pytest --with requests pytest -v api
 
-ci: run install-module import-test-data import-lizmap-acl test
+# End-to-end tests with Playwright and Chromium, on a running stack with the test data.
+# On the CI, the system dependencies of Chromium are also installed: PLAYWRIGHT_INSTALL_OPTIONS=--with-deps
+PLAYWRIGHT_INSTALL_OPTIONS?=
+e2e:
+	cd e2e
+	npm ci
+	npx playwright install $(PLAYWRIGHT_INSTALL_OPTIONS) chromium
+	LIZMAP_URL=http://$(LIZMAP_PORT) npx playwright test
+
+ci: run install-module import-test-data import-lizmap-acl test e2e

@@ -1,7 +1,7 @@
 name: Tests 🎳
 
 # Docker stack of tests/ : Lizmap Web Client, QGIS Server, PostgreSQL with the database structure and the test data
-# created by the QGIS plugin road network from its git repository, then the tests of tests/api
+# created by the QGIS plugin road network from its git repository, then the tests of tests/api and tests/e2e
 
 on:
   push:
@@ -41,8 +41,24 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+
       - name: Run the stack and the tests
-        run: make ci LIZMAP_VERSION_TAG=${{ matrix.lizmap }} ROADNETWORK_PLUGIN_REF=${{ inputs.plugin_ref || 'main' }}
+        run: >-
+          make ci
+          LIZMAP_VERSION_TAG=${{ matrix.lizmap }}
+          ROADNETWORK_PLUGIN_REF=${{ inputs.plugin_ref || 'main' }}
+          PLAYWRIGHT_INSTALL_OPTIONS=--with-deps
+
+      - name: Results of the end-to-end tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ matrix.lizmap }}
+          path: tests/e2e/test-results/
+          if-no-files-found: ignore
 
       - name: Logs of the stack
         if: failure()

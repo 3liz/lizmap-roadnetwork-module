@@ -11,8 +11,6 @@ split and merge of the managed lines.
 
 Compatibility: Lizmap Web Client 3.9 and 3.10.
 
-**Work in progress**: see [PLAN.md](PLAN.md).
-
 ## Development
 
 Linters:
