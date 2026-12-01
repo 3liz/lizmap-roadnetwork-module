@@ -71,6 +71,24 @@ PROJECTS = {
     "road_network_no_actions": {"road_network_edges_layer_id": EDGES_LAYER_ID},
     "road_network_missing_actions": {"road_network_edges_layer_id": EDGES_LAYER_ID},
 }
+# Titles of the projects, displayed in the home page of Lizmap, and their abstracts
+PROJECT_TITLES = {
+    "road_network_tests": ("Road network", "All the project variables of the module, with valid values"),
+    "road_network_invalid": (
+        "Road network - invalid variables",
+        "Invalid values of the optional variables, replaced by the default values",
+    ),
+    "road_network_wrong_layer": (
+        "Road network - wrong edges layer",
+        "The edges layer does not exist: no tools",
+    ),
+    "road_network_no_module": ("Road network - no variable", "No project variable of the module: no tools"),
+    "road_network_no_actions": ("Road network - no actions file", "No Lizmap actions file: no tools"),
+    "road_network_missing_actions": (
+        "Road network - missing actions",
+        "Lizmap actions of the edges layer missing: no tools",
+    ),
+}
 # Lizmap actions of the projects, by name, when not all the actions of the plugin documentation:
 # None for no actions file
 PROJECT_ACTIONS = {
@@ -145,7 +163,7 @@ def add_demo_layers(project: QgsProject, config: dict, templates: dict):
 
     :param project: The project, read from the model
     :param config: The Lizmap configuration of the project, changed in place
-    :param templates: The Lizmap configuration of the demo layers and group in the model, by name
+    :param templates: The Lizmap configuration of a layer and of a group of the model, by type
     """
     group = project.layerTreeRoot().insertGroup(0, DEMO_GROUP)
     config["editionLayers"] = {}
@@ -169,10 +187,12 @@ def add_demo_layers(project: QgsProject, config: dict, templates: dict):
 
         # Lizmap configuration of the layer, from the one of the model, with the popup, and its editing:
         # Lizmap Web Client refuses a configuration without all the properties of the layers
-        layer_config = json.loads(json.dumps(templates[name]))
+        layer_config = json.loads(json.dumps(templates["layer"]))
         layer_config.update(
             {
                 "id": layer.id(),
+                "name": name,
+                "title": name,
                 "geometryType": lizmap_type,
                 "extent": [extent.xMinimum(), extent.yMinimum(), extent.xMaximum(), extent.yMaximum()],
                 "crs": CRS,
@@ -197,7 +217,9 @@ def add_demo_layers(project: QgsProject, config: dict, templates: dict):
             "snap_intersections": "False",
             "order": order,
         }
-    config["layers"][DEMO_GROUP] = json.loads(json.dumps(templates[DEMO_GROUP]))
+    group_config = json.loads(json.dumps(templates["group"]))
+    group_config.update({"id": DEMO_GROUP, "name": DEMO_GROUP, "title": DEMO_GROUP, "toggled": "True"})
+    config["layers"][DEMO_GROUP] = group_config
 
 
 def create_projects():
@@ -211,9 +233,8 @@ def create_projects():
         sys.exit("The creation of the administration project failed")
     model_config = json.loads(Path(f"{model}.cfg").read_text(encoding="utf-8"))
 
-    # The demo layers of the model configuration are not in the project: they are added below,
-    # with their configuration used as template
-    templates = {name: model_config["layers"].pop(name) for name in (*DEMO_LAYERS, DEMO_GROUP)}
+    # Configuration of a layer and of a group of the model, used as template for the demo layers and group
+    templates = {"layer": model_config["layers"]["markers"], "group": model_config["layers"]["Data"]}
     model_config["metadata"].update(LIZMAP_METADATA)
 
     project = QgsProject.instance()
@@ -230,6 +251,12 @@ def create_projects():
         # Demo layers, and their Lizmap configuration
         config = json.loads(json.dumps(model_config))
         add_demo_layers(project, config, templates)
+
+        # Title and abstract, displayed in the home page of Lizmap
+        title, abstract = PROJECT_TITLES[name]
+        project.setTitle(title)
+        project.writeEntry("WMSServiceTitle", "/", title)
+        project.writeEntry("WMSServiceAbstract", "/", abstract)
 
         # Variables of the module, keeping the other variables of the model
         custom = dict(project.customVariables())
@@ -251,6 +278,8 @@ def create_projects():
             for action in actions:
                 if action["name"] in LINE_ACTIONS:
                     action["layers"] = [barriers_id]
+                    for callback in action.get("callbacks", []):
+                        callback["layerId"] = barriers_id
             action_file.write_text(json.dumps(actions, indent=4), encoding="utf-8")
         print(f"Lizmap project {path} created")
 
