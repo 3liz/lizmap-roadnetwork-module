@@ -2,6 +2,8 @@ parameters:
 	scanDirectories:
 		- vendor/
 	level: 0
+	# Some patterns are only used by the classes of the next steps
+	reportUnmatchedIgnoredErrors: false
 	paths:
 		- roadnetwork
 	ignoreErrors:

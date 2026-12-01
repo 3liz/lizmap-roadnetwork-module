@@ -1,0 +1,51 @@
+<?php
+
+/**
+ * Listener adding the road network tools in the map page of the projects which use them.
+ *
+ * @author    3liz
+ * @copyright 2026 3liz
+ *
+ * @see      https://3liz.com
+ *
+ * @license    Mozilla Public License 2.0
+ */
+class roadnetworkListener extends jEventListener
+{
+    /**
+     * Add the JavaScript, the CSS and the configuration of the road network tools in the map page.
+     *
+     * Nothing is added if the project does not use the module, see roadnetworkConfig::get().
+     *
+     * @param jEvent $event The event getMapAdditions, with the parameters repository and project
+     */
+    public function ongetMapAdditions($event)
+    {
+        // Configuration of the project, null if the project does not use the module
+        $config = roadnetworkConfig::get($event->repository, $event->project);
+        if ($config === null) {
+            return;
+        }
+
+        // Files of the module
+        $js = array(
+            jUrl::get('jelix~www:getfile', array('targetmodule' => 'roadnetwork', 'file' => 'road_network.js')),
+        );
+        $css = array(
+            jUrl::get('jelix~www:getfile', array('targetmodule' => 'roadnetwork', 'file' => 'road_network.css')),
+        );
+
+        // Configuration given to the script, which is loaded after it (defer)
+        $jscode = array(
+            'var roadNetworkConfig = ' . json_encode($config) . ';',
+        );
+
+        $event->add(
+            array(
+                'js' => $js,
+                'jscode' => $jscode,
+                'css' => $css,
+            )
+        );
+    }
+}

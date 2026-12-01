@@ -1,0 +1,159 @@
+<?php
+
+use Lizmap\Project\Project;
+
+/**
+ * Configuration of the road network tools for a Lizmap project, read from the QGIS project variables.
+ *
+ * @author    3liz
+ * @copyright 2026 3liz
+ *
+ * @see      https://3liz.com
+ *
+ * @license    Mozilla Public License 2.0
+ */
+class roadnetworkConfig
+{
+    /** Project variable giving the id of the edges layer: the module is used only if it is set */
+    public const EDGES_LAYER_VARIABLE = 'road_network_edges_layer_id';
+
+    /** Editing capabilities allowed for the split and merge buttons */
+    public const ALLOWED_RIGHTS = array('createFeature', 'modifyAttribute', 'modifyGeometry', 'deleteFeature');
+
+    /**
+     * Optional settings: key of the configuration given to the JavaScript => project variable and default value.
+     * The default values are the ones of the constants of the script road_network.js.
+     */
+    public const OPTIONAL_SETTINGS = array(
+        'roadsLayerName' => array('variable' => 'road_network_roads_layer_name', 'default' => 'roads'),
+        'orderField' => array('variable' => 'road_network_roads_order_field', 'default' => 'road_order'),
+        'minScale' => array('variable' => 'road_network_min_scale', 'default' => 50000),
+        'zoomScale' => array('variable' => 'road_network_zoom_scale', 'default' => 2500),
+        'splitRights' => array(
+            'variable' => 'road_network_split_rights',
+            'default' => array('createFeature', 'modifyGeometry'),
+        ),
+        'mergeRights' => array(
+            'variable' => 'road_network_merge_rights',
+            'default' => array('createFeature', 'modifyGeometry'),
+        ),
+    );
+
+    /**
+     * Get the configuration of the road network tools for a project.
+     *
+     * The module is used only if the project variable road_network_edges_layer_id gives an existing layer.
+     * An invalid optional variable is replaced by its default value, with a warning in the Lizmap admin log.
+     *
+     * @param string $repository Repository key
+     * @param string $project    Project key
+     *
+     * @return null|array The configuration given to the JavaScript, or null if the project does not use the module
+     */
+    public static function get($repository, $project)
+    {
+        // Project and its variables
+        $p = lizmap::getProject($repository . '~' . $project);
+        if (!$p) {
+            return null;
+        }
+        $variables = $p->getCustomProjectVariables();
+        if (!$variables || !array_key_exists(self::EDGES_LAYER_VARIABLE, $variables)) {
+            return null;
+        }
+
+        // Required edges layer
+        $edgesLayerId = trim($variables[self::EDGES_LAYER_VARIABLE]);
+        if ($edgesLayerId === '' || !$p->getLayer($edgesLayerId)) {
+            self::warn(
+                $repository,
+                $project,
+                'the layer "' . $edgesLayerId . '" of the variable ' . self::EDGES_LAYER_VARIABLE
+                . ' does not exist, the road network tools are not loaded'
+            );
+
+            return null;
+        }
+        $config = array('edgesLayerId' => $edgesLayerId);
+
+        // Optional settings: checked value, or default value
+        foreach (self::OPTIONAL_SETTINGS as $key => $setting) {
+            $config[$key] = $setting['default'];
+            if (!array_key_exists($setting['variable'], $variables)) {
+                continue;
+            }
+            $value = self::checkValue($key, $variables[$setting['variable']], $p);
+            if ($value === null) {
+                self::warn(
+                    $repository,
+                    $project,
+                    'invalid value "' . $variables[$setting['variable']] . '" of the variable '
+                    . $setting['variable'] . ', the default value is used'
+                );
+
+                continue;
+            }
+            $config[$key] = $value;
+        }
+
+        return $config;
+    }
+
+    /**
+     * Check the value of an optional project variable.
+     *
+     * @param string  $key   Key of the setting, see OPTIONAL_SETTINGS
+     * @param string  $value Value of the project variable
+     * @param Project $p     The Lizmap project
+     *
+     * @return null|array|int|string The checked value, converted to the type of the setting, or null if invalid
+     */
+    public static function checkValue($key, $value, $p)
+    {
+        $value = trim((string) $value);
+
+        switch ($key) {
+            case 'roadsLayerName':
+                // The roads layer must exist and be published in WFS, since the list of roads is read with WFS
+                $layer = $p->findLayerByTypeName($value);
+                if (!$layer || !in_array($layer->id, $p->getWfsLayerIds())) {
+                    return null;
+                }
+
+                return $value;
+
+            case 'orderField':
+                // A field name: letters, digits and underscores
+                return preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $value) ? $value : null;
+
+            case 'minScale':
+            case 'zoomScale':
+                // Scale denominator: a positive integer
+                return ctype_digit($value) && (int) $value > 0 ? (int) $value : null;
+
+            case 'splitRights':
+            case 'mergeRights':
+                // Comma separated list of editing capabilities, at least one
+                $rights = array_values(array_filter(array_map('trim', explode(',', $value))));
+                if (!$rights || array_diff($rights, self::ALLOWED_RIGHTS)) {
+                    return null;
+                }
+
+                return $rights;
+        }
+
+        return null;
+    }
+
+    /**
+     * Write a warning about the configuration of a project in the Lizmap admin log.
+     *
+     * @param string $repository Repository key
+     * @param string $project    Project key
+     * @param string $message    The message
+     */
+    protected static function warn($repository, $project, $message)
+    {
+        jLog::log($repository . '/' . $project . ' : roadnetwork module - ' . $message, 'lizmapadmin');
+    }
+}

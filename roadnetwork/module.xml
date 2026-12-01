@@ -12,4 +12,7 @@
     <dependencies>
         <module name="lizmap" minversion="3.9.0" maxversion="3.10.*"/>
     </dependencies>
+    <autoload>
+        <class name="roadnetworkConfig" file="classes/roadnetworkConfig.class.php" />
+    </autoload>
 </module>
