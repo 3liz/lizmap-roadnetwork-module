@@ -39,11 +39,16 @@ class roadnetworkConfig
         ),
     );
 
+    /** @var array<string, null|array> Configurations already read during the request, by project */
+    protected static $configs = array();
+
     /**
      * Get the configuration of the road network tools for a project.
      *
      * The module is used only if the project variable road_network_edges_layer_id gives an existing layer.
      * An invalid optional variable is replaced by its default value, with a warning in the Lizmap admin log.
+     * The configuration is read once per request: both listeners of the map page use it,
+     * and the warnings are written only once.
      *
      * @param string $repository Repository key
      * @param string $project    Project key
@@ -51,6 +56,24 @@ class roadnetworkConfig
      * @return null|array The configuration given to the JavaScript, or null if the project does not use the module
      */
     public static function get($repository, $project)
+    {
+        $key = $repository . '~' . $project;
+        if (!array_key_exists($key, self::$configs)) {
+            self::$configs[$key] = self::read($repository, $project);
+        }
+
+        return self::$configs[$key];
+    }
+
+    /**
+     * Read and check the configuration of the road network tools from the project variables.
+     *
+     * @param string $repository Repository key
+     * @param string $project    Project key
+     *
+     * @return null|array The configuration given to the JavaScript, or null if the project does not use the module
+     */
+    protected static function read($repository, $project)
     {
         // Project and its variables
         $p = lizmap::getProject($repository . '~' . $project);

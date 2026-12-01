@@ -3,4 +3,7 @@
     <listener name="roadnetwork">
         <event name="getMapAdditions" />
     </listener>
+    <listener name="roadnetworkDockable">
+        <event name="mapMiniDockable" />
+    </listener>
 </events>

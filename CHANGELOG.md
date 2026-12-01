@@ -9,3 +9,4 @@
   and configured with the other `road_network_*` variables
 * **Rights**: the tools are loaded only for the users with the right `Use the road network tools in the map`,
   given to the group `Road network Lizmap` created at the installation
+* **Mini-dock**: form of the references, with the road icon in the menu of the map
