@@ -1,0 +1,121 @@
+services:
+  pgsql:
+    image: 3liz/postgis:${POSTGIS_VERSION_TAG}
+    environment:
+      POSTGRES_PASSWORD: lizmap1234!
+    volumes:
+      - postgis-volume:/var/lib/postgresql/data
+      - ${LIZMAP_DIR}/initdb.d:/docker-entrypoint-initdb.d
+    ports:
+      - ${LZMPGPORT}:5432
+    healthcheck:
+      # Through TCP: during the initialization (database lizmap), PostgreSQL only listens on its socket
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U lizmap -d lizmap"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+  lizmap:
+    image: 3liz/lizmap-web-client:${LIZMAP_VERSION_TAG}
+    environment:
+      LIZMAP_CACHEREDISDB: '1'
+      LIZMAP_CACHEREDISHOST: redis
+      LIZMAP_CACHESTORAGETYPE: redis
+      LIZMAP_HOME: /srv/lizmap
+      LIZMAP_USER: ${LIZMAP_USER_ID}
+      LIZMAP_WMSSERVERURL: http://map:8080/ows/
+      LIZMAP_CONFIG_INCLUDE: /srv/etc/conf
+      PGSERVICEFILE: /srv/etc/pg_service.conf
+      PGPASSFILE: /srv/etc/pgpass.conf
+    volumes:
+      - ${LIZMAP_DIR}/instances:/srv/projects
+      - ${LIZMAP_DIR}/var/lizmap-theme-config:/www/lizmap/var/lizmap-theme-config
+      - ${LIZMAP_DIR}/var/lizmap-config:/www/lizmap/var/config
+      - ${LIZMAP_DIR}/var/lizmap-db:/www/lizmap/var/db
+      - ${LIZMAP_DIR}/www:/www/lizmap/www
+      - ${LIZMAP_DIR}/var/lizmap-log:/www/lizmap/var/log
+      - ${LIZMAP_DIR}/var/lizmap-temp:/www/temp/lizmap/
+      - ${LIZMAP_DIR}/etc:/srv/etc:ro
+      - ${MODULE_SRC}/roadnetwork:/www/lizmap/lizmap-modules/roadnetwork
+    command:
+      - php-fpm
+    healthcheck:
+      # Same test as the image, with a short interval at startup for all versions of Lizmap
+      test: ["CMD-SHELL", "php-fpm-healthcheck || exit 1"]
+      interval: 30s
+      timeout: 30s
+      start_period: 60s
+      start_interval: 2s
+    depends_on:
+      pgsql:
+        condition: service_healthy
+  map:
+    image: 3liz/qgis-map-server:${QGIS_VERSION_TAG}
+    environment:
+      QGSRV_API_ENABLED_LIZMAP: yes
+      QGSRV_CACHE_ROOTDIR: /srv/projects
+      QGSRV_CACHE_SIZE: '20'
+      QGSRV_LOGGING_LEVEL: DEBUG
+      QGSRV_USER: ${LIZMAP_USER_ID}:${LIZMAP_USER_GID}
+      QGSRV_SERVER_WORKERS: ${QGIS_MAP_WORKERS}
+      QGSRV_SERVER_PLUGINPATH: /srv/plugins
+      QGIS_SERVER_LIZMAP_REVEAL_SETTINGS: yes
+      PGSERVICEFILE: /srv/etc/pg_service.conf
+      PGSPASSFILE: /srv/etc/pgpass.conf
+    volumes:
+      - ${LIZMAP_DIR}/instances:/srv/projects
+      - ${LIZMAP_DIR}/etc:/srv/etc:ro
+      - ${LIZMAP_DIR}/qgis-server-plugins:/srv/plugins
+    ports:
+      - ${OWS_PORT}:8080
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ows/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+    restart: unless-stopped
+  redis:
+    image: redis:5-alpine
+  web:
+    image: nginx:1
+    user: ${LIZMAP_USER_ID}:${LIZMAP_USER_ID}
+    volumes:
+      - ${LIZMAP_DIR}/etc/nginx.conf:/etc/nginx/nginx.conf
+      - ${LIZMAP_DIR}/var/log/nginx:/var/log/nginx
+      - ${LIZMAP_DIR}/var/nginx-cache:/var/cache/nginx
+      - ${LIZMAP_DIR}:/srv/lizmap
+    ports:
+      - ${LIZMAP_PORT}:8080
+    depends_on:
+      lizmap:
+        condition: service_healthy
+      map:
+        condition: service_healthy
+
+  # Creation of the database structure and of the test data with the QGIS plugin road network,
+  # and of the Lizmap projects: make import-test-data
+  qgis-tools:
+    image: 3liz/qgis-platform:${QGIS_PLATFORM_TAG}
+    user: ${LIZMAP_USER_ID}:${LIZMAP_USER_GID}
+    working_dir: /srv/scripts
+    environment:
+      HOME: /tmp
+      QT_QPA_PLATFORM: offscreen
+      PGSERVICEFILE: /srv/etc/pg_service.conf
+      PYTHONPATH: /srv/plugin:/usr/share/qgis/python/plugins
+    volumes:
+      - ${ROADNETWORK_PLUGIN_SRC}:/srv/plugin:ro
+      - ./scripts:/srv/scripts:ro
+      - ./sql:/srv/sql:ro
+      - ${LIZMAP_DIR}/instances:/srv/projects
+      - ${LIZMAP_DIR}/etc:/srv/etc:ro
+    command: python3 /srv/scripts/import_test_data.py
+    depends_on:
+      pgsql:
+        condition: service_healthy
+    profiles:
+      - tools
+
+volumes:
+  postgis-volume:

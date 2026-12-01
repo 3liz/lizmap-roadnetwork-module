@@ -17,6 +17,10 @@ tests/.env
 tests/lizmap/www/
 tests/lizmap/var/
 tests/lizmap/qgis-server-plugins/
+tests/lizmap/roadnetwork-plugin/
+tests/.localconfig.mk
+# Created by make import-test-data
+tests/lizmap/instances/tests/road_network_*
 tests/e2e/node_modules/
 tests/e2e/test-results/
 tests/e2e/playwright-report/

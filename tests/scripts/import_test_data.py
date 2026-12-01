@@ -1,0 +1,242 @@
+"""Create the database structure and the test data of the QGIS plugin road network, and the Lizmap projects.
+
+Run in the qgis-tools service with `make import-test-data`: the plugin repository is mounted in /srv/plugin,
+the SQL files of the tests in /srv/sql.
+
+* The structure is created by the algorithm of the plugin, in EPSG:2154, replacing the existing one.
+* The test data are those of the tests of the plugin, with demo managed objects (trees, safety barriers)
+  and the function lizmap_get_data of the Lizmap actions, from the documentation of the plugin.
+* The projects are created from the administration project of the plugin, with the demo layers,
+  and different project variables of the module, see PROJECTS.
+"""
+
+import json
+import shutil
+import sys
+
+from pathlib import Path
+
+from qgis.core import (
+    QgsApplication,
+    QgsCoordinateReferenceSystem,
+    QgsProject,
+    QgsProviderRegistry,
+    QgsVectorLayer,
+)
+
+# Name of the QGIS connection, and of the PostgreSQL service used by the Lizmap projects
+CONNECTION = "roadnetwork"
+CRS = "EPSG:2154"
+# Repository of the plugin, and the files used from it
+PLUGIN = Path("/srv/plugin")
+SQL_FILES = (
+    PLUGIN / "tests" / "data" / "sql" / "test_data.sql",
+    Path("/srv/sql/demo_objects.sql"),
+    Path("/srv/sql/query_to_geojson.sql"),
+    PLUGIN / "docs" / "media" / "lizmap_get_data_example.sql",
+)
+ACTIONS_FILE = PLUGIN / "docs" / "media" / "lizmap_action_file_example.json"
+# Directory of the Lizmap repository tests
+REPOSITORY = Path("/srv/projects/tests")
+# Id of the edges layer in the administration project of the plugin
+EDGES_LAYER_ID = "edges_7df8a321_25e8_4a67_9bf8_796e4782e147"
+# Projects created, with their project variables of the module
+PROJECTS = {
+    # All the variables, with valid values
+    "road_network_tests": {
+        "road_network_edges_layer_id": EDGES_LAYER_ID,
+        "road_network_roads_layer_name": "roads",
+        "road_network_roads_order_field": "road_code",
+        "road_network_min_scale": "100000",
+        "road_network_zoom_scale": "5000",
+        "road_network_split_rights": "createFeature, modifyGeometry",
+        "road_network_merge_rights": "createFeature,modifyGeometry,deleteFeature",
+    },
+    # Invalid optional values: the default values are used
+    "road_network_invalid": {
+        "road_network_edges_layer_id": EDGES_LAYER_ID,
+        "road_network_roads_layer_name": "unknown_layer",
+        "road_network_roads_order_field": "road order",
+        "road_network_min_scale": "-10",
+        "road_network_zoom_scale": "abc",
+        "road_network_split_rights": "createFeature,unknownRight",
+        "road_network_merge_rights": "",
+    },
+    # Edges layer which does not exist: the module is not used
+    "road_network_wrong_layer": {
+        "road_network_edges_layer_id": "edges_which_does_not_exist",
+    },
+    # No variable: the module is not used
+    "road_network_no_module": {},
+}
+# Demo layers of managed objects, with references, offset and side, which can be edited in Lizmap:
+# name => QGIS geometry type of the data source, Lizmap geometry type
+DEMO_LAYERS = {
+    "demo_trees": ("Point", "point"),
+    "demo_safety_barriers": ("MultiLineString", "line"),
+}
+DEMO_GROUP = "Demo"
+# Metadata of the Lizmap configuration accepted by all the versions of Lizmap Web Client supported
+# by the module: those of the administration project are refused by Lizmap Web Client 3.8 and above
+LIZMAP_METADATA = {
+    "lizmap_plugin_version_str": "4.5.0",
+    "lizmap_plugin_version": 40500,
+    "lizmap_web_client_target_version": 30900,
+}
+
+
+def create_database():
+    """Create the database structure with the plugin, then import the test data and the Lizmap function."""
+    # Imported here, the plugin needs a QgsApplication
+    import processing
+
+    from processing.core.Processing import Processing
+
+    from roadnetwork.processing.provider import Provider
+
+    # Connection used by the algorithms of the plugin
+    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
+    metadata.saveConnection(metadata.createConnection(f"service='{CONNECTION}'", {}), CONNECTION)
+    connection = metadata.findConnection(CONNECTION)
+
+    # Structure of the database, replacing the existing one
+    Processing.initialize()
+    provider = Provider()
+    QgsApplication.processingRegistry().addProvider(provider)
+    result = processing.run(
+        f"{provider.id()}:create_database_structure",
+        {"CONNECTION_NAME": CONNECTION, "CRS": CRS, "OVERRIDE": True},
+    )
+    if result.get("OUTPUT_STATUS") != 1:
+        sys.exit(f"The creation of the database structure failed: {result}")
+    print(f"Database structure created, version {result.get('OUTPUT_VERSION')}")
+
+    # Empty tables, like the tests of the plugin do before importing the test data: the structure
+    # already contains some data, for example the glossary of the road classes
+    tables = (
+        "roads", "nodes", "edges", "markers", "editing_sessions", "managed_objects", "glossary_road_class",
+    )
+    connection.executeSql(
+        "\n".join(
+            f"TRUNCATE {schema}.{table} RESTART IDENTITY CASCADE;"
+            for schema in ("road_graph", "road_graph_editing")
+            for table in tables
+        )
+    )
+
+    # Test data and function of the Lizmap actions
+    for sql_file in SQL_FILES:
+        connection.executeSql(sql_file.read_text(encoding="utf-8"))
+        print(f"SQL file {sql_file.name} imported")
+
+
+def add_demo_layers(project: QgsProject, config: dict, templates: dict):
+    """Add the demo layers to the project, in a group, and to the Lizmap configuration, editable.
+
+    :param project: The project, read from the model
+    :param config: The Lizmap configuration of the project, changed in place
+    :param templates: The Lizmap configuration of the demo layers and group in the model, by name
+    """
+    group = project.layerTreeRoot().insertGroup(0, DEMO_GROUP)
+    config["editionLayers"] = {}
+    for order, (name, (qgis_type, lizmap_type)) in enumerate(DEMO_LAYERS.items()):
+        # Layer of the table of the demo objects
+        uri = (
+            f"service='{CONNECTION}' key='id' estimatedmetadata=true srid=2154 type={qgis_type} "
+            f'checkPrimaryKeyUnicity=\'1\' table="road_graph"."{name}" (geom)'
+        )
+        layer = QgsVectorLayer(uri, name, "postgres")
+        if not layer.isValid():
+            sys.exit(f"The demo layer {name} is not valid: {uri}")
+        project.addMapLayer(layer, False)
+        group.addLayer(layer)
+        extent = layer.extent()
+
+        # Lizmap configuration of the layer, from the one of the model, with the popup, and its editing:
+        # Lizmap Web Client refuses a configuration without all the properties of the layers
+        layer_config = json.loads(json.dumps(templates[name]))
+        layer_config.update(
+            {
+                "id": layer.id(),
+                "geometryType": lizmap_type,
+                "extent": [extent.xMinimum(), extent.yMinimum(), extent.xMaximum(), extent.yMaximum()],
+                "crs": CRS,
+                "toggled": "True",
+                "popup": "True",
+            }
+        )
+        config["layers"][name] = layer_config
+        config["editionLayers"][name] = {
+            "layerId": layer.id(),
+            "provider": "postgres",
+            "geometryType": lizmap_type,
+            "capabilities": {
+                "createFeature": "True",
+                "allow_without_geom": "False",
+                "modifyAttribute": "True",
+                "modifyGeometry": "True",
+                "deleteFeature": "True",
+            },
+            "snap_vertices": "False",
+            "snap_segments": "False",
+            "snap_intersections": "False",
+            "order": order,
+        }
+    config["layers"][DEMO_GROUP] = json.loads(json.dumps(templates[DEMO_GROUP]))
+
+
+def create_projects():
+    """Create the Lizmap projects of PROJECTS from the administration project of the plugin."""
+    from roadnetwork.processing.tools import createAdministrationProjectFromTemplate
+
+    # Model: the administration project, with the data sources of the connection and the extent of the data
+    REPOSITORY.mkdir(parents=True, exist_ok=True)
+    model = REPOSITORY / "road_network_model.qgs"
+    if not createAdministrationProjectFromTemplate(CONNECTION, QgsCoordinateReferenceSystem(CRS), str(model)):
+        sys.exit("The creation of the administration project failed")
+    model_config = json.loads(Path(f"{model}.cfg").read_text(encoding="utf-8"))
+
+    # The demo layers of the model configuration are not in the project: they are added below,
+    # with their configuration used as template
+    templates = {name: model_config["layers"].pop(name) for name in (*DEMO_LAYERS, DEMO_GROUP)}
+    model_config["metadata"].update(LIZMAP_METADATA)
+
+    project = QgsProject.instance()
+    for name, variables in PROJECTS.items():
+        path = REPOSITORY / f"{name}.qgs"
+
+        # Project with the layers of the model, which must be valid
+        if not project.read(str(model)):
+            sys.exit(f"Unable to read the project {model}")
+        for layer in project.mapLayers().values():
+            if layer.providerType() == "postgres" and not layer.isValid():
+                sys.exit(f"The layer {layer.name()} is not valid: {layer.source()}")
+
+        # Demo layers, and their Lizmap configuration
+        config = json.loads(json.dumps(model_config))
+        add_demo_layers(project, config, templates)
+
+        # Variables of the module, keeping the other variables of the model
+        custom = dict(project.customVariables())
+        custom.update(variables)
+        project.setCustomVariables(custom)
+        if not project.write(str(path)):
+            sys.exit(f"Unable to write the project {path}")
+        Path(f"{path}.cfg").write_text(json.dumps(config, indent=4, ensure_ascii=False), encoding="utf-8")
+
+        # Lizmap actions of the plugin documentation
+        shutil.copyfile(ACTIONS_FILE, f"{path}.action")
+        print(f"Lizmap project {path} created")
+
+    # The model is not a project of the repository
+    project.clear()
+    model.unlink()
+    Path(f"{model}.cfg").unlink()
+
+
+if __name__ == "__main__":
+    app = QgsApplication([], False)
+    app.initQgis()
+    create_database()
+    create_projects()
+    app.exitQgis()
