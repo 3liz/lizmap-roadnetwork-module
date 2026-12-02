@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-02
+
 ### Added
 
 * **Module**: first version, with the linters of the JavaScript, CSS and PHP code

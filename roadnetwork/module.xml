@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <module xmlns="http://jelix.org/ns/module/1.0">
     <info id="roadnetwork@3liz.com" name="roadnetwork" createdate="2026-12-01">
-        <version date="2026-12-01">0.1.0-pre</version>
+        <version date="2026-12-02">0.1.0</version>
         <label lang="en_US">Road network</label>
         <description lang="en_US">Jelix module for Lizmap, which adds the tools of the QGIS plugin road network in the map</description>
         <license URL="https://www.mozilla.org/MPL/2.0/">Mozilla Public License 2.0</license>
