@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-04
+
 ### Changed
 
 * **Editing**: the road chosen in the references form is copied in the field `road_code` of the editing form,

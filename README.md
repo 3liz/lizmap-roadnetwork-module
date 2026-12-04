@@ -96,7 +96,8 @@ An invalid value is replaced by the default value, with a warning in the Lizmap 
 The road chosen in the references form, above the Lizmap editing form, is copied in the field `road_code`
 of the editing form, if any. It is saved only if this field is editable, or hidden with the widget
 *Hidden* of QGIS: Lizmap does not save a read-only field, for example a field not editable in QGIS,
-or a field missing in the drag and drop form.
+or a field missing in the drag and drop form. With the QGIS plugin road network 0.9.1 or later,
+the database replaces the road code of a feature by the closest road when its geometry moves away from its road.
 
 ## Translations
 
