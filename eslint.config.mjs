@@ -33,6 +33,8 @@ export default [
                 URL: "readonly",
                 HTMLElement: "readonly",
                 HTMLFormElement: "readonly",
+                HTMLInputElement: "readonly",
+                HTMLSelectElement: "readonly",
                 Event: "readonly",
                 setTimeout: "readonly",
                 clearTimeout: "readonly",

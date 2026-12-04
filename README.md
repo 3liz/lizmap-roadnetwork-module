@@ -91,6 +91,13 @@ The editing rights are the capabilities of the layer in the Lizmap editing confi
 
 An invalid value is replaced by the default value, with a warning in the Lizmap admin log.
 
+### Editing form
+
+The road chosen in the references form, above the Lizmap editing form, is copied in the field `road_code`
+of the editing form, if any. It is saved only if this field is editable, or hidden with the widget
+*Hidden* of QGIS: Lizmap does not save a read-only field, for example a field not editable in QGIS,
+or a field missing in the drag and drop form.
+
 ## Translations
 
 The texts of the tools are in the files `roadnetwork/locales/<language>/dictionary.UTF-8.properties`,

@@ -18,6 +18,30 @@ async function expectEditingMarkers(page, values) {
     }
 }
 
+/**
+ * Count the Lizmap actions run by the page, to wait for their results.
+ *
+ * When the editing form is opened, the references of the geometry are asked with Lizmap actions:
+ * their results fill the references form, and must be received before the test changes it.
+ * @param {import('@playwright/test').Page} page The page, with the map opened
+ * @returns {Promise<function(): Promise<void>>} A function waiting for the results of the actions run
+ */
+async function trackActions(page) {
+    let sent = 0;
+    page.on('request', request => {
+        if (request.url().includes('action') && request.method() == 'POST') {
+            sent++;
+        }
+    });
+    await page.evaluate(() => {
+        window.roadNetworkTestsActionResults = 0;
+        window.lizMap.events.on({ actionResultReceived: () => { window.roadNetworkTestsActionResults++; } });
+    });
+    return async () => {
+        await expect.poll(() => page.evaluate(() => window.roadNetworkTestsActionResults)).toBeGreaterThanOrEqual(sent);
+    };
+}
+
 test.describe('Road network tools, with the right to use them', () => {
 
     test.use({ storageState: authFile('roaduser') });
@@ -149,6 +173,78 @@ test.describe('Road network tools, with the right to use them', () => {
         await expect(page.locator('#rd_editing_offset')).toHaveValue('2.5');
         await expect(page.locator('#rd_editing_side')).toHaveValue('left');
         await expectEditingMarkers(page, ['2', '50', '3', '100']);
+    });
+
+    test('Editing form: road of the references copied in the hidden field road_code, and saved', async ({ page }) => {
+        await openMap(page);
+
+        // Tree 2 of the demo data: D101, marker 2 + 300 m. Its field road_code has the widget Hidden of QGIS.
+        // The test can be run again on the same data: the road is changed to another one
+        const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_trees.id);
+        const actionsReceived = await trackActions(page);
+        await page.evaluate(id => window.lizMap.launchEdition(id, '2'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await actionsReceived();
+        const field = page.locator('#jforms_view_edition input[name="road_code"]');
+        await expect(field).toHaveAttribute('type', 'hidden');
+        const road = (await field.inputValue()) == 'D100' ? 'D101' : 'D100';
+        const marker = road == 'D100' ? '1' : '5';
+
+        // Road chosen in the references form: copied in the field of the Lizmap editing form
+        await page.locator('details.road_network_details > summary').click();
+        await page.locator('#rd_editing_road_code').fill(road);
+        await page.locator('#rd_editing_road_code').press('Tab');
+        await expect(field).toHaveValue(road);
+
+        // Geometry built on this road, then saved
+        await page.locator('#rd_editing_marker_code').fill(marker);
+        await page.locator('#rd_editing_abscissa').fill('50');
+        const action = page.waitForResponse(r => r.url().includes('action') && r.request().method() == 'POST');
+        await page.locator('#rd_editing_build_geometry_from_references').click();
+        await action;
+        const save = page.waitForResponse(r => r.url().includes('saveFeature'));
+        await page.locator('#jforms_view_edition__submit_submit').click();
+        await save;
+
+        // The road is saved with the feature
+        await openMap(page);
+        await page.evaluate(id => window.lizMap.launchEdition(id, '2'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await expect(field).toHaveValue(road);
+        await expect(page.locator('#rd_editing_road_code')).toHaveValue(road);
+        await expectEditingMarkers(page, [marker, '50']);
+    });
+
+    test('Editing form: road of the references copied in the read-only or disabled field road_code', async ({ page }) => {
+        await openMap(page);
+
+        // Safety barrier 2 of the demo data: D101. Its field road_code is not editable in QGIS.
+        // Lizmap does not save a read-only field, and the browser does not send a disabled one: not saved
+        const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_safety_barriers.id);
+        const actionsReceived = await trackActions(page);
+        await page.evaluate(id => window.lizMap.launchEdition(id, '2'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await actionsReceived();
+        const field = page.locator('#jforms_view_edition input[name="road_code"]');
+        await expect(field).toHaveAttribute('readonly', 'readonly');
+        await expect(field).toHaveValue('D101');
+
+        // Road chosen in the references form: copied in the field of the Lizmap editing form
+        await page.locator('details.road_network_details > summary').click();
+        await page.locator('#rd_editing_road_code').fill('D100');
+        await page.locator('#rd_editing_road_code').press('Tab');
+        await expect(field).toHaveValue('D100');
+
+        // The button Reset restores the road of the data
+        await page.locator('#rd_editing_reset_geometry').click();
+        await expect(field).toHaveValue('D101');
+        await expect(page.locator('#rd_editing_road_code')).toHaveValue('D101');
+
+        // Disabled field: copied too
+        await field.evaluate(element => { element.disabled = true; });
+        await page.locator('#rd_editing_road_code').fill('D102');
+        await page.locator('#rd_editing_road_code').press('Tab');
+        await expect(field).toHaveValue('D102');
     });
 
     test('Popup of a line: split and merge buttons', async ({ page }) => {

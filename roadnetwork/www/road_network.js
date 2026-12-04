@@ -95,6 +95,9 @@ window.lizRoadNetwork = function () {
     // True once the user has changed the geometry or the references form: the references of the data
     // received later are kept for the button Reset, but no longer set in the form
     let ROAD_EDITION_CHANGED_BY_USER = false;
+    // Value of the field road_code of the Lizmap editing form when the form is displayed, null without such field:
+    // restored by the button Reset, since the road chosen in the references form is copied in this field
+    let ROAD_EDITION_LIZMAP_ROAD_CODE = null;
     // Vertex numbers given to the action get_references_from_point to read the references of the edited feature:
     // the point, or the middle of the line, for the road, then the start and end of the line
     const DATA_VERTEX_NUMBERS = {road: -2, start: -3, end: -4};
@@ -1326,8 +1329,16 @@ window.lizRoadNetwork = function () {
         ROAD_EDITION_DATA_REFERENCES = null;
         ROAD_EDITION_DATA_LINE = null;
         ROAD_EDITION_CHANGED_BY_USER = false;
+        const lizmapRoadCodeElement = getLizmapFormRoadCodeElement(editingForm);
+        ROAD_EDITION_LIZMAP_ROAD_CODE = lizmapRoadCodeElement ? lizmapRoadCodeElement.value : null;
         setEditingReferencesFromData(editingForm);
         readEditingReferencesFromGeometry(editingForm);
+
+        // The road chosen by the user in the references form is copied in the field road_code
+        // of the Lizmap editing form, so that it is saved with the geometry built on this road
+        document.getElementById('rd_editing_road_code').addEventListener('change', evt => {
+            setLizmapFormRoadCode(editingForm, evt.target.value);
+        });
 
         // Catch the click event of the button-like span
         const form = document.getElementById('road_network_editing_form');
@@ -1394,14 +1405,21 @@ window.lizRoadNetwork = function () {
                 if (resetButton) {
                     // Click the reset button to reset the geometry of the feature being edited
                     resetButton.click();
-                    // Reset the form values, then set again the references of the data
+                    // Reset the form values and the road code of the Lizmap editing form,
+                    // then set again the references of the data
                     document.getElementById('road_network_editing_form').reset();
+                    if (ROAD_EDITION_LIZMAP_ROAD_CODE !== null) {
+                        setLizmapFormRoadCode(editingForm, ROAD_EDITION_LIZMAP_ROAD_CODE, true);
+                    }
                     setEditingReferencesFromData(editingForm);
                 } else {
                     console.error('Cannot find the reset button for the editing geometry');
                 }
             }
             else if (clickedButton.id == 'rd_editing_build_geometry_from_references') {
+                // The geometry is built on the road of the references form: keep it in the Lizmap editing form
+                setLizmapFormRoadCode(editingForm, document.getElementById('rd_editing_road_code').value);
+
                 // Get the geometry from the form references
                 // depending on the type of the feature being edited (point or line),
                 // we need different references
@@ -1423,6 +1441,51 @@ window.lizRoadNetwork = function () {
     }
 
     /**
+     * Get the element of the field road_code of the Lizmap editing form.
+     *
+     * It is an input, visible, read-only or hidden (widget Hidden of QGIS), or a select (value map or relation).
+     * @param {HTMLFormElement|null} editingForm The Lizmap editing form
+     * @returns {HTMLInputElement|HTMLSelectElement|null} The element, or null if the form has no such field
+     */
+    function getLizmapFormRoadCodeElement(editingForm) {
+        if (!editingForm) {
+            return null;
+        }
+        return editingForm.querySelector('input[name="road_code"], select[name="road_code"]');
+    }
+
+    /**
+     * Set the field road_code of the Lizmap editing form, if any, with the given road code.
+     *
+     * The value is set even if the field is read-only or disabled, but it is saved only if the field
+     * is editable or hidden: Lizmap ignores the read-only fields, and the browser does not send the disabled ones.
+     * The events input and change are dispatched for the scripts listening to the field, like the ones of Lizmap.
+     * @param {HTMLFormElement|null} editingForm The Lizmap editing form
+     * @param {string} roadCode The road code
+     * @param {boolean} allowEmpty True to set an empty road code, for example to restore the value of the data
+     * @returns {boolean} True if the field has been changed, false otherwise
+     */
+    function setLizmapFormRoadCode(editingForm, roadCode, allowEmpty = false) {
+        const element = getLizmapFormRoadCodeElement(editingForm);
+        const value = String(roadCode ?? '').trim();
+        if (!element || (!value && !allowEmpty) || element.value === value) {
+            return false;
+        }
+
+        // A select accepts only the values of its options
+        if (element.tagName == 'SELECT' && !Array.from(element.options).some(option => option.value === value)) {
+            console.warn(`The road ${value} is not in the list of the field road_code of the editing form`);
+            return false;
+        }
+
+        element.value = value;
+        element.dispatchEvent(new Event('input', {bubbles: true}));
+        element.dispatchEvent(new Event('change', {bubbles: true}));
+
+        return true;
+    }
+
+    /**
      * Get the non-empty values of the fields road_code, offset and side of the Lizmap editing form.
      * @param {HTMLFormElement|null} editingForm The Lizmap editing form
      * @returns {object} The values, by field name: a missing or empty field has no key
@@ -1433,9 +1496,9 @@ window.lizRoadNetwork = function () {
             return refs;
         }
 
-        // Offset and side can be inputs or selects
+        // The fields can be inputs or selects
         const elements = {
-            road_code: editingForm.querySelector('input[name="road_code"]'),
+            road_code: getLizmapFormRoadCodeElement(editingForm),
             offset: editingForm.querySelector('[name="offset"]'),
             side: editingForm.querySelector('[name="side"]'),
         };
@@ -1723,7 +1786,7 @@ window.lizRoadNetwork = function () {
 
         // Get Lizmap editing form road_code value to use it in the Lizmap action parameters
         const editingForm = document.querySelector('form#jforms_view_edition');
-        const editingFormRoadCodeElt = editingForm ? editingForm.querySelector('input[name="road_code"]') : null;
+        const editingFormRoadCodeElt = getLizmapFormRoadCodeElement(editingForm);
         let editingFormRoadCode = '';
         let searchedRoadCode = '';
         if (editingFormRoadCodeElt) {

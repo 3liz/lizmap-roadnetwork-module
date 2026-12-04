@@ -20,6 +20,7 @@ from qgis.core import (
     QgsCoordinateReferenceSystem,
     QgsProject,
     QgsProviderRegistry,
+    QgsEditorWidgetSetup,
     QgsVectorLayer,
 )
 
@@ -110,6 +111,12 @@ PROJECT_ACTIONS = {
 DEMO_LAYERS = {
     "demo_trees": ("Point", "point"),
     "demo_safety_barriers": ("MultiLineString", "line"),
+}
+# Field road_code of the demo layers in the editing form: hidden (widget Hidden of QGIS), or read-only,
+# to test the copy of the road chosen in the references form of the module
+DEMO_ROAD_CODE_FIELDS = {
+    "demo_trees": "hidden",
+    "demo_safety_barriers": "readonly",
 }
 DEMO_GROUP = "Demo"
 # Group of the layers of the editing sessions, not used in Lizmap: the editing is done with the QGIS plugin
@@ -213,6 +220,21 @@ def show_layers(project: QgsProject, config: dict):
             parent = parent.parent()
 
 
+def set_road_code_field(layer: QgsVectorLayer, mode: str):
+    """Configure the field road_code of a demo layer in the editing form.
+
+    :param layer: The demo layer
+    :param mode: hidden for the widget Hidden, readonly for a field not editable
+    """
+    index = layer.fields().indexOf("road_code")
+    if mode == "hidden":
+        layer.setEditorWidgetSetup(index, QgsEditorWidgetSetup("Hidden", {}))
+    elif mode == "readonly":
+        config = layer.editFormConfig()
+        config.setReadOnly(index, True)
+        layer.setEditFormConfig(config)
+
+
 def add_demo_layers(project: QgsProject, config: dict, templates: dict):
     """Add the demo layers to the project, in a group, and to the Lizmap configuration, editable.
 
@@ -233,6 +255,7 @@ def add_demo_layers(project: QgsProject, config: dict, templates: dict):
             sys.exit(f"The demo layer {name} is not valid: {uri}")
         project.addMapLayer(layer, False)
         group.addLayer(layer)
+        set_road_code_field(layer, DEMO_ROAD_CODE_FIELDS[name])
 
         # Published in WFS: the editing of Lizmap reads the feature with WFS
         wfs_layers, _ = project.readListEntry("WFSLayers", "/")
