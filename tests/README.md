@@ -70,6 +70,9 @@ make e2e
   references of a clicked point, hover tool, offset and side of the data in the editing form,
   and split and merge buttons in the popup of a safety barrier.
   The demo layers are published in WFS for these tests.
+* `make docs-screenshots` takes the screenshots of the tools for the documentation of the plugin road network,
+  in English and in French (`e2e/screenshots/`). They are written as JPEG images in `docs/media/lizmap`
+  of the plugin, see `ROADNETWORK_PLUGIN_SRC`, or in the directory `DOCS_MEDIA_DIR`.
 * `make ci` runs all these steps, it is used by the GitHub workflow `.github/workflows/tests.yml`,
   with Lizmap Web Client 3.9 and 3.10.
 * ⚠️ `make clean` deletes the PostgreSQL volume, with all the data of the stack.

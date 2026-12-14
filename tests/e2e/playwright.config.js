@@ -42,5 +42,13 @@ export default defineConfig({
             },
             dependencies: ['setup'],
         },
+        {
+            // Screenshots of the documentation of the plugin, only run by the target docs-screenshots
+            name: 'screenshots',
+            testDir: './screenshots',
+            use: {
+                browserName: 'chromium',
+            },
+        },
     ],
 });

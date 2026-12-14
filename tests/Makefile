@@ -1,6 +1,6 @@
 SHELL = bash
 .ONESHELL:
-.PHONY: env test e2e ci
+.PHONY: env test e2e docs-screenshots ci
 #
 
 LIZMAP_DIR=$(shell pwd)/lizmap
@@ -55,6 +55,7 @@ main:
 			import-lizmap-acl: rights and users of the tests
 			test:  run the API tests of the module, on a running stack with the test data
 			e2e:   run the end-to-end tests of the module with Playwright, on a running stack with the test data
+			docs-screenshots: screenshots of the tools for the documentation of the plugin, in English and French
 			ci:    run the stack, install the module, the test data and the rights, then run the tests
 
 			Note: an environment file for docker compose is created at each 'run'.
@@ -178,6 +179,15 @@ e2e:
 	cd e2e
 	npm ci
 	npx playwright install $(PLAYWRIGHT_INSTALL_OPTIONS) chromium
-	LIZMAP_URL=http://$(LIZMAP_PORT) npx playwright test
+	LIZMAP_URL=http://$(LIZMAP_PORT) npx playwright test --project=chromium
+
+# Screenshots of the tools for the documentation of the plugin road network, in English and in French,
+# on a running stack with the test data: written in the directory of the screenshots of Lizmap of the plugin
+DOCS_MEDIA_DIR?=$(ROADNETWORK_PLUGIN_SRC)/docs/media/lizmap
+docs-screenshots:
+	cd e2e
+	npm ci
+	npx playwright install $(PLAYWRIGHT_INSTALL_OPTIONS) chromium
+	LIZMAP_URL=http://$(LIZMAP_PORT) DOCS_MEDIA_DIR=$(DOCS_MEDIA_DIR) npx playwright test --project=screenshots
 
 ci: run install-module import-test-data import-lizmap-acl test e2e
