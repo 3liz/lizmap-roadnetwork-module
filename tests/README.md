@@ -53,6 +53,7 @@ make e2e
     | `road_network_wrong_layer` | Edges layer which does not exist: the module is not used |
     | `road_network_no_module` | No variable: the module is not used |
     | `road_network_read_only` | Edges layer only. The geometry of the safety barriers cannot be modified: no split nor merge |
+    | `road_network_filtered` | Edges layer only. The safety barriers are filtered by user: only their own lines are split and merged |
 
 * `make import-lizmap-acl` gives the rights on the repository `tests`, and creates the users
   (the password is the login):

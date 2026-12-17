@@ -1,5 +1,7 @@
 """Web service of the module: queries about the references, split and merge of the lines, and rights."""
 
+from collections.abc import Iterator
+
 import pytest
 import requests
 
@@ -212,3 +214,54 @@ def test_changes_forbidden(roaduser: requests.Session, project: str, name: str):
     assert split.status_code == 403
     merge = call(roaduser, "merge", project=project, layer_id=layer, feature_id_a=1, feature_id_b=2)
     assert merge.status_code == 403
+
+
+@pytest.fixture
+def own_barrier() -> Iterator[int]:
+    """Safety barrier belonging to roaduser in the project road_network_filtered, for the time of a test.
+
+    The other barriers belong to nobody: they are excluded by the filter of the layer.
+
+    :return: The id of the barrier
+    """
+    table = "road_graph.demo_safety_barriers"
+    material = run_sql(f"SELECT material FROM {table} WHERE id = {BARRIER_ID}")
+    run_sql(f"UPDATE {table} SET material = 'roaduser' WHERE id = {BARRIER_ID}")
+    yield BARRIER_ID
+    run_sql(f"UPDATE {table} SET material = '{material}' WHERE id = {BARRIER_ID}")
+
+
+def test_changes_filtered_by_user(roaduser: requests.Session, admin: requests.Session, own_barrier: int):
+    """The lines excluded by the filter of the layer for the user are not split nor merged"""
+    project = "road_network_filtered"
+    all_lines = "SELECT md5(string_agg(b::text, ',' ORDER BY id)) FROM road_graph.demo_safety_barriers AS b"
+    barriers = layer_id(roaduser, "demo_safety_barriers", project)
+    before = run_sql(all_lines)
+    point = feature(
+        call(roaduser, "point", road_code="D102", marker_code=3, abscissa=50, offset=3, side="right")
+    )
+    other_point = feature(
+        call(roaduser, "point", road_code="D100", marker_code=1, abscissa=300, offset=2, side="right")
+    )
+
+    # Line of nobody, then merge with it, as the first or the second line
+    other = 1
+    parameters = {"project": project, "layer_id": barriers}
+    split = call(roaduser, "split", feature_id=other, wkt=wkt(other_point), **parameters)
+    assert split.status_code == 403, split.text
+    for id_a, id_b in ((other, own_barrier), (own_barrier, other)):
+        merge = call(roaduser, "merge", feature_id_a=id_a, feature_id_b=id_b, **parameters)
+        assert merge.status_code == 403, merge.text
+
+    # Line of roaduser, for another user
+    split = call(admin, "split", feature_id=own_barrier, wkt=wkt(point), **parameters)
+    assert split.status_code == 403, split.text
+    assert run_sql(all_lines) == before
+
+    # Own line: the new line has the same owner, they can be merged again
+    split = call(roaduser, "split", feature_id=own_barrier, wkt=wkt(point), **parameters)
+    assert split.status_code == 200 and split.json()["status"] == "success", split.text
+    new_id = int(run_sql("SELECT max(id) FROM road_graph.demo_safety_barriers"))
+    assert new_id > own_barrier
+    merge = call(roaduser, "merge", feature_id_a=own_barrier, feature_id_b=new_id, **parameters)
+    assert merge.status_code == 200 and merge.json()["status"] == "success", merge.text

@@ -330,12 +330,45 @@ class serviceCtrl extends jController
         }
         foreach ($featureIds as $featureId) {
             $feature = (object) array('properties' => (object) array($keys[0] => $featureId));
-            if (!$layer->isFeatureEditable($feature)) {
+            if (!$this->isAllowedByFilters($layer, $keys[0], $featureId) || !$layer->isFeatureEditable($feature)) {
                 throw new roadnetworkException('forbidden', 403);
             }
         }
 
         return $layer;
+    }
+
+    /**
+     * Check that a line is not excluded by the filters of the layer for the user.
+     *
+     * The method isFeatureEditable of Lizmap is not enough: it is made for a feature already read with the filters,
+     * and accepts a feature that QGIS Server does not return. Here, the line must be returned and accepted.
+     *
+     * @param qgisVectorLayer $layer     The layer
+     * @param string          $key       Field of the primary key
+     * @param int             $featureId Id of the line
+     *
+     * @return bool True if the layer has no filter for this user, or if the line is accepted by the filters
+     */
+    protected function isAllowedByFilters($layer, $key, $featureId)
+    {
+        // Expression of the filters by user and by polygon, for the editing
+        $expression = qgisExpressionUtils::getExpressionByUser($layer, true);
+        if ($expression === '') {
+            return true;
+        }
+
+        // Evaluated by QGIS Server, which does not return the excluded lines
+        $results = qgisExpressionUtils::virtualFields(
+            $layer,
+            array('allowed' => $expression),
+            '"' . $key . '" = ' . (int) $featureId
+        );
+
+        return is_array($results)
+            && count($results) == 1
+            && isset($results[0]->properties->allowed)
+            && (int) $results[0]->properties->allowed === 1;
     }
 
     /**

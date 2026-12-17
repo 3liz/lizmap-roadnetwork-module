@@ -76,6 +76,8 @@ PROJECTS = {
     "road_network_no_module": {},
     # The safety barriers cannot be modified, see READ_ONLY_PROJECTS
     "road_network_read_only": {"road_network_edges_layer_id": EDGES_LAYER_ID},
+    # Each user can only see and edit their own safety barriers, see LOGIN_FILTERED_PROJECTS
+    "road_network_filtered": {"road_network_edges_layer_id": EDGES_LAYER_ID},
 }
 # Titles of the projects, displayed in the home page of Lizmap, and their abstracts
 PROJECT_TITLES = {
@@ -93,9 +95,17 @@ PROJECT_TITLES = {
         "Road network - read-only lines",
         "The geometry of the safety barriers cannot be modified: no split nor merge",
     ),
+    "road_network_filtered": (
+        "Road network - lines filtered by user",
+        "Only the safety barriers of the authenticated user can be displayed, split and merged",
+    ),
 }
 # Projects without the editing capability modifyGeometry on the line demo layers
 READ_ONLY_PROJECTS = ("road_network_read_only",)
+# Projects whose line demo layers are filtered by user. The login is compared to the field material:
+# it avoids adding to the demo layers a field only used by these tests
+LOGIN_FILTERED_PROJECTS = ("road_network_filtered",)
+LOGIN_FILTER_FIELD = "material"
 # Demo layers of managed objects, with references, offset and side, which can be edited in Lizmap:
 # name => QGIS geometry type of the data source, Lizmap geometry type
 DEMO_LAYERS = {
@@ -340,6 +350,18 @@ def create_projects():
             for layer_config in config["editionLayers"].values():
                 if layer_config["geometryType"] == "line":
                     layer_config["capabilities"]["modifyGeometry"] = "False"
+        if name in LOGIN_FILTERED_PROJECTS:
+            config["loginFilteredLayers"] = {
+                layer_name: {
+                    "layerId": layer_config["layerId"],
+                    "filterAttribute": LOGIN_FILTER_FIELD,
+                    "filterPrivate": "True",
+                    "edition_only": "False",
+                    "order": layer_config["order"],
+                }
+                for layer_name, layer_config in config["editionLayers"].items()
+                if layer_config["geometryType"] == "line"
+            }
 
         # Title and abstract, displayed in the home page of Lizmap
         title, abstract = PROJECT_TITLES[name]

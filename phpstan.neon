@@ -10,5 +10,5 @@ parameters:
 		# Classes of Lizmap Web Client, not installed with Composer
 		- '#on an unknown class lizmap#'
 		- '#unknown class Lizmap\\App\\LocalesLoader#'
-		- '#unknown class (lizmapMapDockItem|qgisVectorLayer)#'
+		- '#unknown class (lizmapMapDockItem|qgisExpressionUtils|qgisVectorLayer)#'
 		- '#class (lizmapMapDockItem|qgisVectorLayer|Lizmap\\Project\\UnknownLizmapProjectException) not found#'
