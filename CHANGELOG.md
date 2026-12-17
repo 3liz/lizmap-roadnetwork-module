@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+* **Hover tool**: available again when the editing form of an existing object is closed
+
 ## 0.1.1 - 2026-12-04
 
 ### Changed

@@ -118,6 +118,8 @@ DEMO_ROAD_CODE_FIELDS = {
     "demo_trees": "hidden",
     "demo_safety_barriers": "readonly",
 }
+# Demo layers with an attribute table in Lizmap
+DEMO_ATTRIBUTE_TABLES = ("demo_safety_barriers",)
 DEMO_GROUP = "Demo"
 # Group of the layers of the editing sessions, not used in Lizmap: the editing is done with the QGIS plugin
 EDITING_GROUP = "Editing"
@@ -244,6 +246,7 @@ def add_demo_layers(project: QgsProject, config: dict, templates: dict):
     """
     group = project.layerTreeRoot().insertGroup(0, DEMO_GROUP)
     config["editionLayers"] = {}
+    config["attributeLayers"] = {}
     for order, (name, (qgis_type, lizmap_type)) in enumerate(DEMO_LAYERS.items()):
         # Layer of the table of the demo objects
         uri = (
@@ -295,6 +298,20 @@ def add_demo_layers(project: QgsProject, config: dict, templates: dict):
             "snap_intersections": "False",
             "order": order,
         }
+
+        # Attribute table of some demo layers only: in Lizmap Web Client 3.9, the attribute table tool stops
+        # the event lizmapeditionfeaturemodified for the layers without attribute table
+        if name in DEMO_ATTRIBUTE_TABLES:
+            config["attributeLayers"][name] = {
+                "layerId": layer.id(),
+                "primaryKey": "id",
+                "hiddenFields": "",
+                "pivot": "False",
+                "hideAsChild": "False",
+                "hideLayer": "False",
+                "custom_config": "False",
+                "order": order,
+            }
     group_config = json.loads(json.dumps(templates["group"]))
     group_config.update({"id": DEMO_GROUP, "name": DEMO_GROUP, "title": DEMO_GROUP, "toggled": "True"})
     config["layers"][DEMO_GROUP] = group_config

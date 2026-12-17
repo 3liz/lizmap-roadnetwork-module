@@ -132,11 +132,6 @@ window.lizRoadNetwork = function () {
                         deactivateHoverTool();
                     }
                 }
-                if (evt.id == 'edition') {
-                    // Reactivate the checkbox to allow activating the hover tool when the edition form is closed
-                    const toggleHover = document.getElementById('rd_toggle_hover');
-                    toggleHover.removeAttribute('disabled');
-                }
             },
 
             'actionResultReceived': function(evt){
@@ -217,26 +212,17 @@ window.lizRoadNetwork = function () {
                 toggleHover.setAttribute('disabled', 'disabled');
             },
 
-            'lizmapeditionfeaturecreated': function(event) {
+            // Sent each time the editing form is closed: feature created or modified, or editing canceled.
+            // Do not use lizmapeditionfeaturemodified: in Lizmap Web Client 3.9, the attribute table tool stops
+            // this event when the edited layer has no attribute table
+            'lizmapeditionformclosed': function() {
                 // Show the mini-dock if it is closed
                 const roadMenu = document.querySelector('#mapmenu li.nav-minidock.road_network');
                 if (!roadMenu.classList.contains('active')) {
                     roadMenu.querySelector('a').click();
                 }
 
-                // Reactivate the checkbox to allow activating the hover tool when the edition form is closed
-                const toggleHover = document.getElementById('rd_toggle_hover');
-                toggleHover.removeAttribute('disabled');
-            },
-
-            'lizmapeditionfeaturemodified': function(event) {
-                // Show the mini-dock if it is closed
-                const roadMenu = document.querySelector('#mapmenu li.nav-minidock.road_network');
-                if (!roadMenu.classList.contains('active')) {
-                    roadMenu.querySelector('a').click();
-                }
-
-                // Reactivate the checkbox to allow activating the hover tool when the edition form is closed
+                // Reactivate the checkbox to allow activating the hover tool
                 const toggleHover = document.getElementById('rd_toggle_hover');
                 toggleHover.removeAttribute('disabled');
             },

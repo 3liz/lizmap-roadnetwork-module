@@ -247,6 +247,41 @@ test.describe('Road network tools, with the right to use them', () => {
         await expect(field).toHaveValue('D102');
     });
 
+    // Tree 3 exists, and no identifier creates a new tree. The layer demo_trees has no attribute table,
+    // but another layer has one: Lizmap 3.9 then stops the event lizmapeditionfeaturemodified.
+    for (const { title, featureId, button } of [
+        { title: 'existing object, saved', featureId: '3', button: 'submit' },
+        { title: 'existing object, canceled', featureId: '3', button: 'cancel' },
+        { title: 'new object, canceled', featureId: null, button: 'cancel' },
+    ]) {
+        test(`Hover tool available again when the editing form is closed: ${title}`, async ({ page }) => {
+            await openMap(page);
+            const toggle = page.locator('#rd_toggle_hover');
+            await toggle.check();
+
+            // The hover tool is deactivated and not available while the form is opened
+            const actionsReceived = await trackActions(page);
+            const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_trees.id);
+            await page.evaluate(([id, fid]) => window.lizMap.launchEdition(id, fid), [layerId, featureId]);
+            await expect(page.locator('#road_network_editing_form')).toBeAttached();
+            await actionsReceived();
+            await expect(toggle).toBeDisabled();
+            await expect(toggle).not.toBeChecked();
+
+            // Close the mini-dock, to check that it is opened again with the hover tool available
+            await page.locator('#road_network .btn-roadnetwork-clear').click();
+            await expect(page.locator('#mapmenu li.road_network')).not.toHaveClass(/active/);
+
+            page.on('dialog', dialog => dialog.accept());
+            await page.locator(`#jforms_view_edition__submit_${button}`).click();
+            await expect(page.locator('#road_network_editing_form')).toHaveCount(0);
+            await expect(page.locator('#mapmenu li.road_network')).toHaveClass(/active/);
+            await expect(toggle).toBeEnabled();
+            await toggle.check();
+            await expect(toggle).toBeChecked();
+        });
+    }
+
     test('Popup of a line: split and merge buttons', async ({ page }) => {
         await openMap(page);
 
