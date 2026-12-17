@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-17
+
+### Summary
+
+**Upgrade notes**
+
+* Launch the installer of Lizmap Web Client and empty its cache, see *Upgrade the module* in the README
+* The road network actions can be removed from the actions files `.qgs.action` of the projects
+* The function `lizmap_get_data` can be removed from the database, if no other action uses it
+
 ### Changed
 
 * **Web service**: the module runs its own queries, the Lizmap actions file and the function `lizmap_get_data`

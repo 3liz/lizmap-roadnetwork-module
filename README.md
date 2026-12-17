@@ -75,6 +75,31 @@ The installer creates:
 In the Lizmap administration, add the users to this group, or give the right to other groups.
 The tools are only loaded for the users with this right.
 
+### Upgrade the module
+
+With Composer, give the new version: Composer does not go from a version 0.1 to a version 0.2 with `composer update`.
+
+```bash
+composer require --working-dir=lizmap/my-packages "lizmap/lizmap-roadnetwork-module:^0.2"
+```
+
+Without Composer, replace the directory `lizmap/lizmap-modules/roadnetwork` by the one of the new version.
+
+Then launch the installer and empty the cache. Until it is done, the map pages may return an error.
+The command `configurator.php` is not needed again.
+
+```bash
+php lizmap/install/installer.php
+./lizmap/install/clean_vartmp.sh
+./lizmap/install/set_rights.sh
+```
+
+The JavaScript and CSS files are read in the directory of the module: they do not have to be copied.
+The installer changes the revision number of their URLs, so that the browsers load the new files.
+
+With the Docker image of Lizmap Web Client, restart the container: it runs these commands.
+If the PHP cache never checks the files (`opcache.validate_timestamps=0`), also restart PHP-FPM.
+
 ## Configuration
 
 The module is configured with variables of the QGIS project (*Project properties* > *Variables*).
