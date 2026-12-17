@@ -41,12 +41,10 @@ make e2e
   (`3liz/qgis-platform`). It can be run again, it replaces the data and the projects:
   * the database structure is created by the algorithm of the plugin, then the test data of the plugin
     are imported, with the demo managed objects of `sql/demo_objects.sql` (trees and safety barriers,
-    editable in Lizmap) and the functions of the Lizmap actions (`docs/media/lizmap_get_data_example.sql`
-    of the plugin, and `sql/query_to_geojson.sql` for the versions of the plugin before 0.8.3,
-    whose example does not create this function);
+    editable in Lizmap);
   * the projects of the repository `tests` are created from the administration project of the plugin,
     without the group `Editing` (the editing sessions are used in QGIS), with the layers `markers` and `edges`
-    displayed, the demo layers, the actions file of the plugin documentation, and different project variables:
+    displayed, the demo layers, and different project variables:
 
     | Project | Project variables |
     |---------|-------------------|
@@ -54,8 +52,7 @@ make e2e
     | `road_network_invalid` | Invalid optional values, replaced by the default values |
     | `road_network_wrong_layer` | Edges layer which does not exist: the module is not used |
     | `road_network_no_module` | No variable: the module is not used |
-    | `road_network_no_actions` | No Lizmap actions file: the module is not used |
-    | `road_network_missing_actions` | Actions of the edges layer missing: the module is not used |
+    | `road_network_read_only` | Edges layer only. The geometry of the safety barriers cannot be modified: no split nor merge |
 
 * `make import-lizmap-acl` gives the rights on the repository `tests`, and creates the users
   (the password is the login):
@@ -63,12 +60,12 @@ make e2e
   * `roaduser`, also in the group `roadnetwork_lizmap` created by the installer of the module,
     with the right to use the tools. The user `admin` is also in this group.
 * `make test` runs the tests of `api/` with [uv](https://docs.astral.sh/uv/): they check the map page
-  as anonymous, `viewer`, `roaduser` and `admin`. One test renames the functions `lizmap_get_data`
-  and `query_to_geojson` during the test, with `docker compose exec`.
+  and the web service as anonymous, `viewer`, `roaduser` and `admin`. One test renames functions of the schema
+  `road_graph` during the test, with `docker compose exec`.
 * `make e2e` runs the end-to-end tests of `e2e/` with [Playwright](https://playwright.dev/) and Chromium,
   as `roaduser` (in English and in French) and `viewer`: mini-dock and list of the roads, zoom on the references,
   references of a clicked point, hover tool, offset and side of the data in the editing form,
-  and split and merge buttons in the popup of a safety barrier.
+  and split and merge of a safety barrier from its popup.
   The demo layers are published in WFS for these tests.
 * `make docs-screenshots` takes the screenshots of the tools for the documentation of the plugin road network,
   in English and in French (`e2e/screenshots/`). They are written as JPEG images in `docs/media/lizmap`
@@ -88,7 +85,7 @@ open http://127.0.0.1:9115 and log in:
 * `roaduser` (password `roaduser`): the tools are loaded,
 * `viewer` (password `viewer`): the tools are not loaded,
 * `admin` (password `admin`): the tools are loaded, and the Lizmap admin log shows the warnings of the module
-  (*Administration* > *Logs*), for example for the projects `road_network_invalid` or `road_network_no_actions`.
+  (*Administration* > *Logs*), for example for the projects `road_network_invalid` or `road_network_wrong_layer`.
 
 Open the project `road_network_tests` of the repository `tests`. The mini-dock **Road network** opens with the map:
 

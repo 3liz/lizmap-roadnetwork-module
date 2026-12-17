@@ -2,9 +2,19 @@
 
 ## Unreleased
 
+### Changed
+
+* **Web service**: the module runs its own queries, the Lizmap actions file and the function `lizmap_get_data`
+  are no longer needed
+* **Split and merge**: available for the editable line layers listed in the table `road_graph.managed_objects`,
+  with the editing rights and filters of the user also checked by the server
+
 ### Fixed
 
 * **Hover tool**: available again when the editing form of an existing object is closed
+* **Editing form**: message displayed when the geometry is created with the button Create
+* **Editing form**: values typed by the user no longer replaced by the late result of a previous request
+* **Merge**: the buttons can be used again after a merge canceled in the confirmation
 
 ## 0.1.1 - 2026-12-04
 

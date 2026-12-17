@@ -40,26 +40,15 @@ class roadnetworkConfig
         ),
     );
 
-    /**
-     * Lizmap actions used by the script on the edges layer: they must be in the actions file of the project.
-     * The actions split_line_by_point and merge_selected_lines, on the layers of the managed objects, are optional.
-     */
-    public const REQUIRED_ACTIONS = array(
-        'get_references_from_point',
+    /** Functions of the schema road_graph used by the queries about references, see roadnetworkQueries */
+    public const REQUIRED_FUNCTIONS = array(
+        'get_reference_from_point',
         'get_road_point_from_reference',
         'get_road_substring_from_references',
-        'get_edge_start_or_end_tip_from_references',
     );
 
-    /**
-     * Functions of the Lizmap actions which must exist in the database of the edges layer:
-     * lizmap_get_data(json) is run by Lizmap for the actions, and uses query_to_geojson(text),
-     * called without schema like in the example of the plugin documentation.
-     */
-    public const REQUIRED_FUNCTIONS = array(
-        'public.lizmap_get_data(json)',
-        'query_to_geojson(text)',
-    );
+    /** Methods of the controller service called by the script road_network.js */
+    public const SERVICE_METHODS = array('references', 'point', 'line', 'tip', 'split', 'merge');
 
     /** @var array<string, null|array> Configurations already read during the request, by project */
     protected static $configs = array();
@@ -121,14 +110,18 @@ class roadnetworkConfig
             return null;
         }
 
-        // Required Lizmap actions, in the actions file and in the database
-        $error = self::checkActions($repository, $project, $edgesLayer);
+        // Required functions, in the database of the edges layer
+        $error = self::checkDatabase($edgesLayer);
         if ($error !== null) {
             self::warn($repository, $project, $error . ', the road network tools are not loaded');
 
             return null;
         }
-        $config = array('edgesLayerId' => $edgesLayerId);
+        $config = array(
+            'edgesLayerId' => $edgesLayerId,
+            'lineLayerIds' => self::getLineLayerIds($p, $edgesLayer),
+            'urls' => self::getServiceUrls($repository, $project),
+        );
 
         // Optional settings: checked value, or default value
         foreach (self::OPTIONAL_SETTINGS as $key => $setting) {
@@ -200,61 +193,136 @@ class roadnetworkConfig
     }
 
     /**
-     * Check the Lizmap actions used by the script on the edges layer.
+     * Get the edges layer of a project, given by the project variable road_network_edges_layer_id.
      *
-     * The actions of REQUIRED_ACTIONS must be in the actions file of the project (.qgs.action), for the edges layer,
-     * and the functions of REQUIRED_FUNCTIONS, run by Lizmap for these actions, must exist
-     * in the PostgreSQL database of the edges layer.
+     * @param Project $p The Lizmap project
      *
-     * @param string          $repository Repository key
-     * @param string          $project    Project key
+     * @return null|qgisVectorLayer The layer, or null if the project does not use the module
+     */
+    public static function getEdgesLayer($p)
+    {
+        $variables = $p->getCustomProjectVariables() ?: array();
+        $edgesLayerId = trim($variables[self::EDGES_LAYER_VARIABLE] ?? '');
+
+        return $edgesLayerId === '' ? null : $p->getLayer($edgesLayerId);
+    }
+
+    /**
+     * Get the editing capabilities needed to split or merge the lines of a layer.
+     *
+     * @param Project $p   The Lizmap project
+     * @param string  $key Key of the setting: splitRights or mergeRights
+     *
+     * @return array<string> The capabilities of the project variable, or the default ones if it is missing or invalid
+     */
+    public static function getRights($p, $key)
+    {
+        $setting = self::OPTIONAL_SETTINGS[$key];
+        $variables = $p->getCustomProjectVariables() ?: array();
+
+        return self::checkValue($key, $variables[$setting['variable']] ?? '', $p) ?? $setting['default'];
+    }
+
+    /**
+     * Get the layers whose lines can be split and merged: the editable line layers of the managed objects.
+     *
+     * The tables of the managed objects are those of the table road_graph.managed_objects.
+     * The editing rights of the user are checked by the script to display the buttons,
+     * and by the controller service before changing the data.
+     *
+     * @param Project         $p          The Lizmap project
      * @param qgisVectorLayer $edgesLayer The edges layer
      *
-     * @return null|string The error, or null if the actions can be used
+     * @return array<string> The QGIS ids of the layers
      */
-    public static function checkActions($repository, $project, $edgesLayer)
+    protected static function getLineLayerIds($p, $edgesLayer)
     {
-        // Actions file of the project, read by the action module of Lizmap
-        jClasses::inc('action~actionConfig');
-        $actionConfig = new actionConfig($repository, $project);
-        if (!$actionConfig->getStatus()) {
-            return 'no Lizmap actions file for the project';
-        }
-        $missing = array();
-        foreach (self::REQUIRED_ACTIONS as $actionName) {
-            if (!$actionConfig->getAction($actionName, $edgesLayer->getId())) {
-                $missing[] = $actionName;
-            }
-        }
-        if ($missing) {
-            return 'the Lizmap actions ' . implode(', ', $missing) . ' are missing for the edges layer';
+        // No query for the projects without any layer to edit
+        if (!$p->hasEditionLayersForCurrentUser()) {
+            return array();
         }
 
-        // Functions of the actions, in the database of the edges layer
+        try {
+            $queries = new roadnetworkQueries($edgesLayer->getDatasourceConnection());
+            $tables = $queries->getManagedLineTables();
+        } catch (Exception $e) {
+            self::warn(
+                $p->getRepositoryKey(),
+                $p->getKey(),
+                'the managed objects cannot be read, the lines cannot be split or merged: ' . $e->getMessage()
+            );
+
+            return array();
+        }
+
+        // Layers of these tables, among the layers the user can edit
+        $layerIds = array();
+        foreach ($p->getEditionLayersForCurrentUser() as $editionLayer) {
+            $layer = $p->getLayer($editionLayer->layerId);
+            if (!$layer || $layer->getProvider() != 'postgres') {
+                continue;
+            }
+            $source = $layer->getDatasourceParameters();
+            if (in_array($source->schema . '.' . $source->tablename, $tables)) {
+                $layerIds[] = $editionLayer->layerId;
+            }
+        }
+
+        return $layerIds;
+    }
+
+    /**
+     * Get the URLs of the web service of the module for a project.
+     *
+     * @param string $repository Repository key
+     * @param string $project    Project key
+     *
+     * @return array<string, string> The URLs, by method of the controller service
+     */
+    protected static function getServiceUrls($repository, $project)
+    {
+        $urls = array();
+        foreach (self::SERVICE_METHODS as $method) {
+            $urls[$method] = jUrl::get(
+                'roadnetwork~service:' . $method,
+                array('repository' => $repository, 'project' => $project)
+            );
+        }
+
+        return $urls;
+    }
+
+    /**
+     * Check that the functions of REQUIRED_FUNCTIONS exist in the PostgreSQL database of the edges layer.
+     *
+     * @param qgisVectorLayer $edgesLayer The edges layer
+     *
+     * @return null|string The error, or null if the queries of the module can be run
+     */
+    protected static function checkDatabase($edgesLayer)
+    {
         if ($edgesLayer->getProvider() != 'postgres') {
             return 'the edges layer is not a PostgreSQL layer';
         }
 
         try {
-            // One query for all the functions: the name of each missing function
-            $cnx = $edgesLayer->getDatasourceConnection();
-            $values = array();
-            foreach (self::REQUIRED_FUNCTIONS as $function) {
-                $values[] = '(' . $cnx->quote($function) . ')';
-            }
-            $result = $cnx->query(
-                'SELECT f.name FROM (VALUES ' . implode(', ', $values) . ') AS f(name)'
-                . ' WHERE to_regprocedure(f.name) IS NULL'
+            // Functions of the schema road_graph, searched by name: their arguments depend on the plugin version
+            $result = $edgesLayer->getDatasourceConnection()->query(
+                'SELECT DISTINCT p.proname AS name FROM pg_proc AS p'
+                . ' JOIN pg_namespace AS n ON n.oid = p.pronamespace'
+                . " WHERE n.nspname = 'road_graph'"
             );
-            $missing = array();
+            $functions = array();
             foreach ($result as $record) {
-                $missing[] = $record->name;
+                $functions[] = $record->name;
             }
         } catch (Exception $e) {
             return 'the database of the edges layer cannot be queried: ' . $e->getMessage();
         }
+        $missing = array_diff(self::REQUIRED_FUNCTIONS, $functions);
         if ($missing) {
-            return 'missing functions in the database of the edges layer: ' . implode(', ', $missing);
+            return 'missing functions in the schema road_graph of the database of the edges layer: '
+                . implode(', ', $missing);
         }
 
         return null;
@@ -264,30 +332,13 @@ class roadnetworkConfig
      * Get the texts of the script road_network.js in the language of the user.
      *
      * The texts are read from the locales file roadnetwork~dictionary, with the English texts
-     * for the keys which are not translated. The texts of the Lizmap actions (keys action.*)
-     * are given by their English text, since the script translates the titles and the messages
-     * of the actions from the texts given by the actions file and the database.
+     * for the keys which are not translated.
      *
-     * @return array Array with the items dict (key => text) and texts (English text => text)
+     * @return array<string, string> The texts, by key
      */
     public static function dictionary()
     {
-        // English texts, then texts of the user language over them
-        $english = self::readLocales('en_US');
-        $texts = array_merge($english, self::readLocales(jLocale::getCurrentLocale()));
-
-        // Texts of the actions, by their English text
-        $dict = array();
-        $actionTexts = array();
-        foreach ($texts as $key => $text) {
-            if (strpos($key, 'action.') === 0) {
-                $actionTexts[$english[$key] ?? $text] = $text;
-            } else {
-                $dict[$key] = $text;
-            }
-        }
-
-        return array('dict' => $dict, 'texts' => $actionTexts);
+        return array_merge(self::readLocales('en_US'), self::readLocales(jLocale::getCurrentLocale()));
     }
 
     /**
@@ -313,7 +364,7 @@ class roadnetworkConfig
      * @param string $project    Project key
      * @param string $message    The message
      */
-    protected static function warn($repository, $project, $message)
+    public static function warn($repository, $project, $message)
     {
         jLog::log($repository . '/' . $project . ' : roadnetwork module - ' . $message, 'lizmapadmin');
     }

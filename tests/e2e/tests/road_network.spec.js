@@ -1,6 +1,6 @@
 // @ts-check
 import { test, expect } from '@playwright/test';
-import { authenticate, authFile, centerOnReferences, closestMapScale, mapScale, openMap } from './globals.js';
+import { authenticate, authFile, centerOnReferences, closestMapScale, mapScale, openMap, waitForService } from './globals.js';
 
 // Zoom scale of the project road_network_tests, see tests/scripts/import_test_data.py
 const ZOOM_SCALE = 5000;
@@ -19,27 +19,44 @@ async function expectEditingMarkers(page, values) {
 }
 
 /**
- * Count the Lizmap actions run by the page, to wait for their results.
+ * Count the requests sent to the web service of the module, to wait for their results.
  *
- * When the editing form is opened, the references of the geometry are asked with Lizmap actions:
+ * When the editing form is opened, the references of the geometry are asked to the web service:
  * their results fill the references form, and must be received before the test changes it.
  * @param {import('@playwright/test').Page} page The page, with the map opened
- * @returns {Promise<function(): Promise<void>>} A function waiting for the results of the actions run
+ * @returns {function(): Promise<void>} A function waiting for the results of the requests
  */
-async function trackActions(page) {
+function trackService(page) {
     let sent = 0;
-    page.on('request', request => {
-        if (request.url().includes('action') && request.method() == 'POST') {
-            sent++;
-        }
-    });
-    await page.evaluate(() => {
-        window.roadNetworkTestsActionResults = 0;
-        window.lizMap.events.on({ actionResultReceived: () => { window.roadNetworkTestsActionResults++; } });
-    });
+    let finished = 0;
+    const isService = request => request.url().includes('/roadnetwork/service/');
+    page.on('request', request => { sent += isService(request) ? 1 : 0; });
+    page.on('requestfinished', request => { finished += isService(request) ? 1 : 0; });
     return async () => {
-        await expect.poll(() => page.evaluate(() => window.roadNetworkTestsActionResults)).toBeGreaterThanOrEqual(sent);
+        // The results of a request can send other ones: all of them must be finished twice, 200 ms apart
+        await expect.poll(async () => {
+            const before = sent;
+            await page.waitForTimeout(200);
+            return sent == before && finished == sent;
+        }).toBe(true);
     };
+}
+
+/**
+ * Send the event of Lizmap for a geometry changed on the map by the user.
+ * @param {import('@playwright/test').Page} page The page, with the editing form opened
+ * @param {string} layerId The layer ID
+ * @param {Array<number>} move The translation of the edited geometry, in map units
+ */
+async function moveEditedGeometry(page, layerId, move) {
+    await page.evaluate(([id, [x, y]]) => {
+        const layer = window.lizMap.map.getLayersByName('editLayer')[0];
+        const geometry = layer.features[0].geometry.clone();
+        geometry.move(x, y);
+        window.lizMap.events.triggerEvent('lizmapeditiongeometryupdated', {
+            layerId: id, geometry: geometry, srid: layer.projection.projCode.replace('EPSG:', ''),
+        });
+    }, [layerId, move]);
 }
 
 test.describe('Road network tools, with the right to use them', () => {
@@ -87,7 +104,7 @@ test.describe('Road network tools, with the right to use them', () => {
         if (!box) {
             throw new Error('No map');
         }
-        const response = page.waitForResponse(r => r.url().includes('action') && r.request().method() == 'POST');
+        const response = waitForService(page, 'references');
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         await response;
 
@@ -175,16 +192,139 @@ test.describe('Road network tools, with the right to use them', () => {
         await expectEditingMarkers(page, ['2', '50', '3', '100']);
     });
 
+    test('Editing form: start of the road, and geometry changed on the map', async ({ page }) => {
+        await openMap(page);
+        const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_safety_barriers.id);
+        const serviceReceived = trackService(page);
+
+        // Safety barrier 1 of the demo data: D100, from marker 1 + 120 m to marker 2 + 180 m, 2 m on the right
+        await page.evaluate(id => window.lizMap.launchEdition(id, '1'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await serviceReceived();
+        const lineLength = () => page.evaluate(
+            () => window.lizMap.map.getLayersByName('editLayer')[0].features[0].geometry.getLength()
+        );
+        const length = await lineLength();
+
+        // Button Road of the start: the line starts at the start of the road
+        await page.locator('details.road_network_details > summary').click();
+        await page.locator('#rd_editing_go_to_start_route').click();
+        await expectEditingMarkers(page, ['0', '0', '2', '180']);
+        await expect.poll(lineLength).toBeGreaterThan(length + 500);
+        await serviceReceived();
+
+        // Geometry changed on the map, replaced by its first half: the end references are read from it,
+        // then the line is built again from the references
+        await page.evaluate(id => {
+            const layer = window.lizMap.map.getLayersByName('editLayer')[0];
+            const vertices = layer.features[0].geometry.getVertices();
+            const line = new window.OpenLayers.Geometry.LineString(vertices.slice(0, Math.ceil(vertices.length / 2)));
+            window.lizMap.events.triggerEvent('lizmapeditiongeometryupdated', {
+                layerId: id, geometry: line, srid: layer.projection.projCode.replace('EPSG:', ''),
+            });
+        }, layerId);
+        const line = waitForService(page, 'line');
+        await line;
+        await serviceReceived();
+        await expect(page.locator('#rd_editing_marker_code')).toHaveValue('0');
+        await expect(page.locator('#rd_editing_marker_code_end')).toHaveValue(/^[01]$/);
+        await expect(page.locator('#rd_editing_road_code')).toHaveValue('D100');
+    });
+
+    test('Editing form: button Create, without reading again the references of the created geometry', async ({ page }) => {
+        await openMap(page);
+        const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_safety_barriers.id);
+        const serviceReceived = trackService(page);
+        await page.evaluate(id => window.lizMap.launchEdition(id, '1'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await serviceReceived();
+
+        // Start and end written in the direction opposite to the road: they are swapped, then kept as they are
+        const methods = [];
+        page.on('request', request => {
+            const match = request.url().match(/roadnetwork\/service\/(\w+)/);
+            if (match) methods.push(match[1]);
+        });
+        await page.locator('details.road_network_details > summary').click();
+        for (const [id, value] of [['marker_code', '2'], ['abscissa', '50'], ['marker_code_end', '1'], ['abscissa_end', '30']]) {
+            await page.locator(`#rd_editing_${id}`).fill(value);
+        }
+        await page.locator('#rd_editing_build_geometry_from_references').click();
+        await expect(page.locator('#lizmap-road-message')).toContainText('The geometry has been created');
+        await serviceReceived();
+        await expectEditingMarkers(page, ['1', '30', '2', '50']);
+        await expect(page.locator('#rd_editing_offset')).toHaveValue('2');
+
+        // Lizmap sends an event for the new geometry: it must not start other requests
+        expect(methods).toEqual(['line']);
+    });
+
+    test('Editing form: point moved on the map, near then far from the road', async ({ page }) => {
+        await openMap(page);
+
+        // Tree 1 of the demo data: D100, marker 1 + 150 m, 5 m on the left
+        const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_trees.id);
+        const serviceReceived = trackService(page);
+        await page.evaluate(id => window.lizMap.launchEdition(id, '1'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await serviceReceived();
+        const position = () => page.evaluate(() => {
+            const point = window.lizMap.map.getLayersByName('editLayer')[0].features[0].geometry.getVertices()[0];
+            return [Math.round(point.x), Math.round(point.y)];
+        });
+        const before = await position();
+
+        // Near the road: the point is built from its new references, with the same offset
+        await moveEditedGeometry(page, layerId, [40, 40]);
+        await expect.poll(position).not.toEqual(before);
+        await serviceReceived();
+        await expect(page.locator('#rd_editing_road_code')).toHaveValue('D100');
+        await expect(page.locator('#rd_editing_abscissa')).not.toHaveValue('150');
+        await expect(page.locator('#rd_editing_offset')).toHaveValue('5');
+
+        // Far from the road: message, and references not changed
+        const abscissa = await page.locator('#rd_editing_abscissa').inputValue();
+        const near = await position();
+        await moveEditedGeometry(page, layerId, [300000, 300000]);
+        await expect(page.locator('#lizmap-road-message')).toContainText('geometry');
+        await serviceReceived();
+        await expect(page.locator('#rd_editing_abscissa')).toHaveValue(abscissa);
+        expect(await position()).toEqual(near);
+    });
+
+    test('Editing form: references received after a change of the user are ignored', async ({ page }) => {
+        await openMap(page);
+
+        // Responses of the web service received one second later
+        await page.route('**/roadnetwork/service/references**', async route => {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            await route.continue();
+        });
+        const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_trees.id);
+        const serviceReceived = trackService(page);
+        await page.evaluate(id => window.lizMap.launchEdition(id, '1'), layerId);
+        await expect(page.locator('#road_network_editing_form')).toBeAttached();
+        await page.locator('details.road_network_details > summary').click();
+        await page.locator('#rd_editing_marker_code').fill('3');
+        await page.locator('#rd_editing_abscissa').fill('10');
+        await serviceReceived();
+        await expectEditingMarkers(page, ['3', '10']);
+
+        // The references of the data are still available for the button Reset
+        await page.locator('#rd_editing_reset_geometry').click();
+        await expectEditingMarkers(page, ['1', '150']);
+    });
+
     test('Editing form: road of the references copied in the hidden field road_code, and saved', async ({ page }) => {
         await openMap(page);
 
         // Tree 2 of the demo data: D101, marker 2 + 300 m. Its field road_code has the widget Hidden of QGIS.
         // The test can be run again on the same data: the road is changed to another one
         const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_trees.id);
-        const actionsReceived = await trackActions(page);
+        const serviceReceived = trackService(page);
         await page.evaluate(id => window.lizMap.launchEdition(id, '2'), layerId);
         await expect(page.locator('#road_network_editing_form')).toBeAttached();
-        await actionsReceived();
+        await serviceReceived();
         const field = page.locator('#jforms_view_edition input[name="road_code"]');
         await expect(field).toHaveAttribute('type', 'hidden');
         const road = (await field.inputValue()) == 'D100' ? 'D101' : 'D100';
@@ -196,12 +336,13 @@ test.describe('Road network tools, with the right to use them', () => {
         await page.locator('#rd_editing_road_code').press('Tab');
         await expect(field).toHaveValue(road);
 
-        // Geometry built on this road, then saved
+        // Geometry built on this road, then saved.
+        // Not at 50 m: D100, marker 1 + 50 m is an intersection, where the abscissa depends on the chosen edge
         await page.locator('#rd_editing_marker_code').fill(marker);
-        await page.locator('#rd_editing_abscissa').fill('50');
-        const action = page.waitForResponse(r => r.url().includes('action') && r.request().method() == 'POST');
+        await page.locator('#rd_editing_abscissa').fill('70');
+        const response = waitForService(page, 'point');
         await page.locator('#rd_editing_build_geometry_from_references').click();
-        await action;
+        await response;
         const save = page.waitForResponse(r => r.url().includes('saveFeature'));
         await page.locator('#jforms_view_edition__submit_submit').click();
         await save;
@@ -212,7 +353,7 @@ test.describe('Road network tools, with the right to use them', () => {
         await expect(page.locator('#road_network_editing_form')).toBeAttached();
         await expect(field).toHaveValue(road);
         await expect(page.locator('#rd_editing_road_code')).toHaveValue(road);
-        await expectEditingMarkers(page, [marker, '50']);
+        await expectEditingMarkers(page, [marker, '70']);
     });
 
     test('Editing form: road of the references copied in the read-only or disabled field road_code', async ({ page }) => {
@@ -221,10 +362,10 @@ test.describe('Road network tools, with the right to use them', () => {
         // Safety barrier 2 of the demo data: D101. Its field road_code is not editable in QGIS.
         // Lizmap does not save a read-only field, and the browser does not send a disabled one: not saved
         const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_safety_barriers.id);
-        const actionsReceived = await trackActions(page);
+        const serviceReceived = trackService(page);
         await page.evaluate(id => window.lizMap.launchEdition(id, '2'), layerId);
         await expect(page.locator('#road_network_editing_form')).toBeAttached();
-        await actionsReceived();
+        await serviceReceived();
         const field = page.locator('#jforms_view_edition input[name="road_code"]');
         await expect(field).toHaveAttribute('readonly', 'readonly');
         await expect(field).toHaveValue('D101');
@@ -260,11 +401,11 @@ test.describe('Road network tools, with the right to use them', () => {
             await toggle.check();
 
             // The hover tool is deactivated and not available while the form is opened
-            const actionsReceived = await trackActions(page);
+            const serviceReceived = trackService(page);
             const layerId = await page.evaluate(() => window.lizMap.config.layers.demo_trees.id);
             await page.evaluate(([id, fid]) => window.lizMap.launchEdition(id, fid), [layerId, featureId]);
             await expect(page.locator('#road_network_editing_form')).toBeAttached();
-            await actionsReceived();
+            await serviceReceived();
             await expect(toggle).toBeDisabled();
             await expect(toggle).not.toBeChecked();
 
@@ -302,6 +443,70 @@ test.describe('Road network tools, with the right to use them', () => {
         // Buttons added by the script: the user can edit the layer, with the rights of the project variables
         await expect(barrier.locator('button.road_network_btn[data-action-name="split_line_by_point"]')).toHaveCount(1);
         await expect(barrier.locator('button.road_network_btn[data-action-name="merge_selected_lines"]')).toHaveCount(1);
+    });
+
+    test('Popup of a line: split it, then merge the two lines', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await openMap(page);
+
+        // Safety barrier 3 of the demo data: D102, from marker 1 + 80 m to marker 6 + 150 m, 3 m on the right
+        const expected = await closestMapScale(page, ZOOM_SCALE);
+        await centerOnReferences(page, { road: 'D102', marker: 5, abscissa: 50, offset: 3, side: 'right' });
+        await expect.poll(() => mapScale(page)).toBe(expected);
+        const box = await page.locator('#newOlMap').boundingBox();
+        if (!box) {
+            throw new Error('No map');
+        }
+        const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        const features = page.locator('div.lizmapPopupSingleFeature[data-layer-id^="demo_safety_barriers"]');
+        const splitButton = page.locator('button.road_network_btn[data-action-name="split_line_by_point"]');
+        const mergeButton = page.locator('button.road_network_btn[data-action-name="merge_selected_lines"]');
+
+        // Split at the red point, where the map is clicked
+        const references = waitForService(page, 'references');
+        await page.mouse.click(center.x, center.y);
+        await references;
+        await expect(features).toHaveCount(1);
+        page.once('dialog', dialog => dialog.accept());
+        const split = waitForService(page, 'split');
+        await splitButton.click();
+        expect((await (await split).json()).status).toBe('success');
+        await expect(page.locator('#lizmap-road-message')).toContainText('The line has been split in two');
+
+        // Both lines are in the popup of the same point
+        await page.mouse.click(center.x, center.y);
+        await expect(features).toHaveCount(2);
+        const original = page.locator('div.lizmapPopupSingleFeature[data-feature-id="3"]').locator(mergeButton);
+        const created = page.locator('div.lizmapPopupSingleFeature:not([data-feature-id="3"])').locator(mergeButton);
+
+        // Merge canceled: the buttons can be used again
+        await original.click();
+        await expect(original).toHaveText('Feature chosen to merge');
+        page.once('dialog', dialog => dialog.dismiss());
+        await created.click();
+        await expect(created).toHaveText('Choose this feature to merge');
+        await expect(created).toBeEnabled();
+
+        // Merge: only the feature chosen first is kept
+        await original.click();
+        page.once('dialog', dialog => dialog.accept());
+        const merge = waitForService(page, 'merge');
+        await created.click();
+        expect((await (await merge).json()).status).toBe('success');
+        await expect(page.locator('#lizmap-road-message')).toContainText('The two features have been merged');
+        await expect(features).toHaveCount(1);
+        await expect(features).toHaveAttribute('data-feature-id', '3');
+        expect(errors).toEqual([]);
+    });
+
+    test('Error of the web service: message displayed', async ({ page }) => {
+        await openMap(page);
+        await page.route('**/roadnetwork/service/point**', route => route.fulfill({
+            status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Test error' }),
+        }));
+        await centerOnReferences(page, { road: 'D100', marker: 1, abscissa: 100 });
+        await expect(page.locator('#lizmap-road-message')).toContainText('Test error');
     });
 });
 

@@ -1,7 +1,7 @@
 // @ts-check
 import { test, expect } from '@playwright/test';
 import path from 'path';
-import { authenticate, centerOnReferences, openMap } from '../tests/globals.js';
+import { authenticate, centerOnReferences, openMap, waitForService } from '../tests/globals.js';
 
 /**
  * Screenshots of the tools of the module for the documentation of the QGIS plugin road network,
@@ -91,7 +91,7 @@ for (const language of ['en', 'fr']) {
                 throw new Error('No map');
             }
             const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-            const response = page.waitForResponse(r => r.url().includes('action') && r.request().method() == 'POST');
+            const response = waitForService(page, 'references');
             await page.mouse.click(center.x, center.y);
             await response;
             await expect(page.locator('#rd_road_code')).toHaveValue('D100');

@@ -17,8 +17,6 @@ export default [
                 lizDict: "readonly",
                 lizUrls: "readonly",
                 OpenLayers: "readonly",
-                // Configuration of the Lizmap actions of the project
-                actionConfig: "readonly",
                 $: "readonly",
                 jQuery: "readonly",
                 // Configuration of the module, given by the PHP listener

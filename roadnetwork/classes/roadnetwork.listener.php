@@ -43,7 +43,7 @@ class roadnetworkListener extends jEventListener
 
         // Configuration given to the script, which is loaded after it (defer), with its texts.
         // The variable lizDict must not be used: it is the dictionary of Lizmap in the map page
-        $config = array_merge($config, roadnetworkConfig::dictionary());
+        $config['dict'] = roadnetworkConfig::dictionary();
         $jscode = array(
             'var roadNetworkConfig = ' . json_encode($config) . ';',
         );

@@ -14,5 +14,7 @@
     </dependencies>
     <autoload>
         <class name="roadnetworkConfig" file="classes/roadnetworkConfig.class.php" />
+        <class name="roadnetworkException" file="classes/roadnetworkException.class.php" />
+        <class name="roadnetworkQueries" file="classes/roadnetworkQueries.class.php" />
     </autoload>
 </module>

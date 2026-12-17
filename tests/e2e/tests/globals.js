@@ -82,6 +82,16 @@ export async function closestMapScale(page, scale) {
 }
 
 /**
+ * Wait for a response of the web service of the module.
+ * @param {import('@playwright/test').Page} page The page
+ * @param {string} method The method of the service, for example references
+ * @returns {Promise<import('@playwright/test').Response>} The response
+ */
+export function waitForService(page, method) {
+    return page.waitForResponse(response => response.url().includes(`/roadnetwork/service/${method}?`));
+}
+
+/**
  * Fill the references of the mini-dock form, and center the map on them.
  * @param {import('@playwright/test').Page} page The page
  * @param {object} references The references
@@ -97,7 +107,7 @@ export async function centerOnReferences(page, { road, marker, abscissa, offset 
     await page.locator('#rd_abscissa').fill(String(abscissa));
     await page.locator('#rd_offset').fill(String(offset));
     await page.locator('#rd_side').selectOption(side);
-    const response = page.waitForResponse(r => r.url().includes('action') && r.request().method() == 'POST');
+    const response = waitForService(page, 'point');
     await page.locator('#rd_button_center_from_form_references').click();
     await response;
 }

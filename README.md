@@ -24,15 +24,21 @@ Compatibility: Lizmap Web Client 3.9 and 3.10.
 * A QGIS project published with Lizmap, with:
   * the layer `road_graph.edges`,
   * the layer `road_graph.roads`, published in WFS, with the fields `id`, `road_code` and a field to sort the roads,
-  * the Lizmap actions of the plugin, in the file `<project>.qgs.action`, for the edges layer:
-    `get_references_from_point`, `get_road_point_from_reference`, `get_road_substring_from_references`
-    and `get_edge_start_or_end_tip_from_references`. The actions `split_line_by_point` and `merge_selected_lines`
-    are optional, for the line layers of the managed objects,
-  * the functions `public.lizmap_get_data(json)` and `query_to_geojson(text)` in the database of the edges layer,
-    used by these actions.
+  * for the split and merge tools, the line layers of the managed objects, editable in Lizmap.
+    Their tables must be listed in the table `road_graph.managed_objects`.
 
-The documentation of the plugin gives an example of the actions file and of the functions.
-If one of them is missing, the tools are not loaded, and the reason is written in the Lizmap admin log.
+The module runs its own queries, with the functions of the schema `road_graph` created by the plugin:
+no Lizmap actions file (`<project>.qgs.action`) and no function `lizmap_get_data` are needed.
+If the functions of the plugin are missing in the database of the edges layer, the tools are not loaded,
+and the reason is written in the Lizmap admin log.
+
+### Upgrade from the version 0.1
+
+The actions of the plugin are no longer used. They can be removed from the file `<project>.qgs.action`:
+`get_references_from_point`, `get_road_point_from_reference`, `get_road_substring_from_references`,
+`get_edge_start_or_end_tip_from_references`, `split_line_by_point` and `merge_selected_lines`.
+Delete the file if it has no other action. The functions `lizmap_get_data` and `query_to_geojson` can be deleted
+from the database if no other Lizmap action uses them.
 
 ## Installation
 
@@ -78,7 +84,7 @@ in the current project.
 
 | Variable | Default value | Description |
 |----------|---------------|-------------|
-| `road_network_edges_layer_id` | | **Required.** QGIS ID of the edges layer, on which the Lizmap actions are run |
+| `road_network_edges_layer_id` | | **Required.** QGIS ID of the edges layer, whose database is used for the queries |
 | `road_network_roads_layer_name` | `roads` | Name of the roads layer, published in WFS, used to fill the list of roads |
 | `road_network_roads_order_field` | `road_order` | Field of the roads layer used to sort the list of roads |
 | `road_network_min_scale` | `50000` | Smallest scale denominator for the click and hover tools: at a smaller scale, the user must zoom in |
@@ -99,14 +105,30 @@ of the editing form, if any. It is saved only if this field is editable, or hidd
 or a field missing in the drag and drop form. With the QGIS plugin road network 0.9.1 or later,
 the database replaces the road code of a feature by the closest road when its geometry moves away from its road.
 
+## Web service
+
+The script calls the web service of the module, at `index.php/roadnetwork/service/<method>`,
+with the parameters `repository` and `project` in the URL, and the other ones in JSON.
+It needs the right `roadnetwork.use`. The coordinates are in `EPSG:4326`.
+
+| Method | Parameters | Response |
+|--------|------------|----------|
+| `references` | `wkt` (point), `road_code` (optional) | The point with its references |
+| `point` | `road_code`, `marker_code`, `abscissa`, `offset`, `side` | The point of the references |
+| `line` | `road_code`, `start_marker_code`, `start_abscissa`, `end_marker_code`, `end_abscissa`, `offset`, `side` | The line between the references |
+| `tip` | `road_code`, `marker_code`, `abscissa`, `tip` (`start` or `end`), `type` (`edge` or `road`) | The start or end of the edge or of the road |
+| `split` | `layer_id`, `feature_id`, `wkt` (point) | `status` (`success` or `error`) and `message` |
+| `merge` | `layer_id`, `feature_id_a` (kept), `feature_id_b` (deleted) | `status` (`success` or `error`) and `message` |
+
+The first four methods return a GeoJSON feature collection. The methods `split` and `merge` only accept `POST`,
+and check that the layer is a line layer of the managed objects, the editing rights of the user on this layer
+(see the variables above), and its filters by user or by polygon.
+An error is returned with an HTTP status of 400 or more, and its message in the property `error`.
+
 ## Translations
 
 The texts of the tools are in the files `roadnetwork/locales/<language>/dictionary.UTF-8.properties`,
 in English and French. They are displayed in the language of the user interface of Lizmap.
-
-The keys `action.*` translate the titles of the Lizmap actions and the messages returned by the database,
-from their English text: if this text is changed in the actions file or in the function `lizmap_get_data`,
-it is displayed without translation.
 
 The translations are done on [Transifex](https://app.transifex.com/3liz-1/road-network/),
 in the project of the QGIS plugin road network (resources `lizmap-module-dictionary` and `lizmap-module-default`).

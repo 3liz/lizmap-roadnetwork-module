@@ -7,6 +7,7 @@ and the rights set (make import-lizmap-acl).
 import json
 import os
 import re
+import subprocess
 
 import pytest
 import requests
@@ -125,3 +126,16 @@ def has_dock(html: str) -> bool:
     :return: True if the menu button and the form of the mini-dock are in the page
     """
     return 'id="button-road_network"' in html and 'id="road_network_form"' in html
+
+
+def run_sql(sql: str) -> str:
+    """Run a SQL query in the PostgreSQL database of the docker stack, as the role lizmap.
+
+    :param sql: The SQL query
+    :return: The result, without header nor alignment
+    """
+    command = ["docker", "compose", "exec", "-T", "pgsql", "psql", "-U", "lizmap", "-d", "lizmap"]
+    result = subprocess.run(
+        [*command, "-v", "ON_ERROR_STOP=1", "-Atc", sql], check=True, capture_output=True, text=True
+    )
+    return result.stdout.strip()

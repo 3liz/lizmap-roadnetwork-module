@@ -4,8 +4,7 @@ Run in the qgis-tools service with `make import-test-data`: the plugin repositor
 the SQL files of the tests in /srv/sql.
 
 * The structure is created by the algorithm of the plugin, in EPSG:2154, replacing the existing one.
-* The test data are those of the tests of the plugin, with demo managed objects (trees, safety barriers)
-  and the function lizmap_get_data of the Lizmap actions, from the documentation of the plugin.
+* The test data are those of the tests of the plugin, with demo managed objects (trees, safety barriers).
 * The projects are created from the administration project of the plugin, with the demo layers,
   and different project variables of the module, see PROJECTS.
 """
@@ -32,10 +31,7 @@ PLUGIN = Path("/srv/plugin")
 SQL_FILES = (
     PLUGIN / "tests" / "data" / "sql" / "test_data.sql",
     Path("/srv/sql/demo_objects.sql"),
-    Path("/srv/sql/query_to_geojson.sql"),
-    PLUGIN / "docs" / "media" / "lizmap_get_data_example.sql",
 )
-ACTIONS_FILE = PLUGIN / "docs" / "media" / "lizmap_action_file_example.json"
 # Directory of the Lizmap repository tests
 REPOSITORY = Path("/srv/projects/tests")
 # Id of the edges layer in the administration project of the plugin
@@ -78,9 +74,8 @@ PROJECTS = {
     },
     # No variable: the module is not used
     "road_network_no_module": {},
-    # No actions file, or actions missing for the edges layer, see PROJECT_ACTIONS: the module is not used
-    "road_network_no_actions": {"road_network_edges_layer_id": EDGES_LAYER_ID},
-    "road_network_missing_actions": {"road_network_edges_layer_id": EDGES_LAYER_ID},
+    # The safety barriers cannot be modified, see READ_ONLY_PROJECTS
+    "road_network_read_only": {"road_network_edges_layer_id": EDGES_LAYER_ID},
 }
 # Titles of the projects, displayed in the home page of Lizmap, and their abstracts
 PROJECT_TITLES = {
@@ -94,18 +89,13 @@ PROJECT_TITLES = {
         "The edges layer does not exist: no tools",
     ),
     "road_network_no_module": ("Road network - no variable", "No project variable of the module: no tools"),
-    "road_network_no_actions": ("Road network - no actions file", "No Lizmap actions file: no tools"),
-    "road_network_missing_actions": (
-        "Road network - missing actions",
-        "Lizmap actions of the edges layer missing: no tools",
+    "road_network_read_only": (
+        "Road network - read-only lines",
+        "The geometry of the safety barriers cannot be modified: no split nor merge",
     ),
 }
-# Lizmap actions of the projects, by name, when not all the actions of the plugin documentation:
-# None for no actions file
-PROJECT_ACTIONS = {
-    "road_network_no_actions": None,
-    "road_network_missing_actions": ["get_references_from_point", "split_line_by_point"],
-}
+# Projects without the editing capability modifyGeometry on the line demo layers
+READ_ONLY_PROJECTS = ("road_network_read_only",)
 # Demo layers of managed objects, with references, offset and side, which can be edited in Lizmap:
 # name => QGIS geometry type of the data source, Lizmap geometry type
 DEMO_LAYERS = {
@@ -125,8 +115,6 @@ DEMO_GROUP = "Demo"
 EDITING_GROUP = "Editing"
 # Layers displayed at the start of the map, with their parent groups
 VISIBLE_LAYERS = ("markers", "edges")
-# Lizmap actions on the lines of the managed objects: split and merge
-LINE_ACTIONS = ("split_line_by_point", "merge_selected_lines")
 # Metadata of the Lizmap configuration accepted by all the versions of Lizmap Web Client supported
 # by the module: those of the administration project are refused by Lizmap Web Client 3.8 and above
 LIZMAP_METADATA = {
@@ -137,7 +125,7 @@ LIZMAP_METADATA = {
 
 
 def create_database():
-    """Create the database structure with the plugin, then import the test data and the Lizmap function."""
+    """Create the database structure with the plugin, then import the test data."""
     # Imported here, the plugin needs a QgsApplication
     import processing
 
@@ -175,7 +163,7 @@ def create_database():
         )
     )
 
-    # Test data and function of the Lizmap actions
+    # Test data
     for sql_file in SQL_FILES:
         connection.executeSql(sql_file.read_text(encoding="utf-8"))
         print(f"SQL file {sql_file.name} imported")
@@ -348,6 +336,10 @@ def create_projects():
         remove_editing_layers(project, config)
         show_layers(project, config)
         add_demo_layers(project, config, templates)
+        if name in READ_ONLY_PROJECTS:
+            for layer_config in config["editionLayers"].values():
+                if layer_config["geometryType"] == "line":
+                    layer_config["capabilities"]["modifyGeometry"] = "False"
 
         # Title and abstract, displayed in the home page of Lizmap
         title, abstract = PROJECT_TITLES[name]
@@ -366,24 +358,15 @@ def create_projects():
             sys.exit(f"Unable to write the project {path}")
         Path(f"{path}.cfg").write_text(json.dumps(config, indent=4, ensure_ascii=False), encoding="utf-8")
 
-        # Lizmap actions of the plugin documentation, all of them or only some of them.
-        # The split and merge actions are used on the demo safety barriers
-        action_file = Path(f"{path}.action")
-        action_file.unlink(missing_ok=True)
-        if PROJECT_ACTIONS.get(name, ()) is not None:
-            barriers_id = project.mapLayersByName("demo_safety_barriers")[0].id()
-            actions = json.loads(ACTIONS_FILE.read_text(encoding="utf-8"))
-            if name in PROJECT_ACTIONS:
-                actions = [action for action in actions if action["name"] in PROJECT_ACTIONS[name]]
-            for action in actions:
-                if action["name"] in LINE_ACTIONS:
-                    action["layers"] = [barriers_id]
-                    for callback in action.get("callbacks", []):
-                        callback["layerId"] = barriers_id
-            action_file.write_text(json.dumps(actions, indent=4), encoding="utf-8")
+        # Actions file of a previous version of the tests: the module does not use the Lizmap actions
+        Path(f"{path}.action").unlink(missing_ok=True)
         print(f"Lizmap project {path} created")
 
-    # The model is not a project of the repository
+    # Remove the projects which are no longer in PROJECTS, and the model
+    for path in REPOSITORY.glob("road_network_*.qgs"):
+        if path.stem not in PROJECTS and path != model:
+            for file in (path, Path(f"{path}.cfg"), Path(f"{path}.action")):
+                file.unlink(missing_ok=True)
     project.clear()
     model.unlink()
     Path(f"{model}.cfg").unlink()

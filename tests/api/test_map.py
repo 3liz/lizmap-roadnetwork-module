@@ -1,11 +1,9 @@
 """Map page of the test projects: configuration, files and mini-dock added by the listeners of the module."""
 
-import subprocess
-
 import pytest
 import requests
 
-from conftest import BASE_URL, has_dock, map_page, module_config, module_files
+from conftest import BASE_URL, has_dock, map_page, module_config, module_files, run_sql
 
 # Default values of the optional settings, see roadnetworkConfig::OPTIONAL_SETTINGS
 DEFAULTS = {
@@ -62,13 +60,10 @@ def test_invalid_values_replaced_by_defaults(roaduser: requests.Session):
     [
         "road_network_no_module",
         "road_network_wrong_layer",
-        "road_network_no_actions",
-        "road_network_missing_actions",
     ],
 )
 def test_project_without_module(roaduser: requests.Session, project: str):
-    """Nothing is added for a project without the variable of the edges layer, with a missing layer,
-    without the actions file, or without some actions of the edges layer"""
+    """Nothing is added for a project without the variable of the edges layer, or with a missing layer"""
     html = map_page(roaduser, project)
     assert module_config(html) is None
     assert module_files(html) == []
@@ -86,41 +81,32 @@ def test_files_of_the_module(roaduser: requests.Session):
 
 
 def test_dictionary(roaduser: requests.Session):
-    """The texts of the script, by key, and the texts of the Lizmap actions, by English text"""
+    """The texts of the script, by key"""
     config = module_config(map_page(roaduser, "road_network_tests"))
     assert config["dict"]["dock.title"] == "Road network"
     assert config["dict"]["form.road"] == "Road"
     # Placeholders kept for the script
     assert "{scale}" in config["dict"]["info.zoom.in"]
-    # The texts of the actions are not in the dictionary by key
-    assert not [key for key in config["dict"] if key.startswith("action.")]
-    assert config["texts"]["Get the references at a point"] == "Get the references at a point"
-    assert "An error occurred while splitting the line: {detail}" in config["texts"]
+    assert "{detail}" in config["dict"]["action.split.error"]
 
 
-def run_sql(sql: str):
-    """Run a SQL query in the PostgreSQL database of the docker stack, as the role lizmap.
-
-    :param sql: The SQL query
-    """
-    subprocess.run(
-        ["docker", "compose", "exec", "-T", "pgsql", "psql", "-U", "lizmap", "-d", "lizmap", "-c", sql],
-        check=True,
-        capture_output=True,
-    )
+def test_line_layers(roaduser: requests.Session):
+    """Only the editable line layers of the managed objects can be split and merged: not the trees nor the edges"""
+    config = module_config(map_page(roaduser, "road_network_tests"))
+    assert len(config["lineLayerIds"]) == 1
+    assert config["lineLayerIds"][0].startswith("demo_safety_barriers")
 
 
-@pytest.mark.parametrize("function", ["public.lizmap_get_data(json)", "public.query_to_geojson(text)"])
+@pytest.mark.parametrize(
+    "function", ["get_reference_from_point", "get_road_point_from_reference", "get_road_substring_from_references"]
+)
 def test_no_tools_without_database_function(roaduser: requests.Session, function: str):
-    """Nothing is added if a function of the actions does not exist in the database:
-    lizmap_get_data, or query_to_geojson used by lizmap_get_data"""
-    name = function.split(".")[1].split("(")[0]
-    arguments = function[function.index("(") :]
-    run_sql(f"ALTER FUNCTION {function} RENAME TO {name}_renamed")
+    """Nothing is added if a function of the schema road_graph does not exist in the database"""
+    run_sql(f"ALTER FUNCTION road_graph.{function} RENAME TO {function}_renamed")
     try:
         html = map_page(roaduser, "road_network_tests")
         assert module_config(html) is None
         assert not has_dock(html)
     finally:
-        run_sql(f"ALTER FUNCTION public.{name}_renamed{arguments} RENAME TO {name}")
+        run_sql(f"ALTER FUNCTION road_graph.{function}_renamed RENAME TO {function}")
     assert module_config(map_page(roaduser, "road_network_tests")) is not None

@@ -58,7 +58,6 @@
           </tr>
         </tbody>
       </table>
-      <input type="hidden" id="rd_point_wkt" name="point_wkt" />
     </form>
   </div>
 </div>
